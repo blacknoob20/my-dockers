@@ -226,8 +226,8 @@
       "name": "Log error",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       },
       "onError": "continueRegularOutput"
@@ -312,8 +312,8 @@
       "waitBetweenTries": 3000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -405,8 +405,8 @@
       "waitBetweenTries": 3000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -488,15 +488,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -512,8 +512,8 @@
       "name": "Find model in Snipe",
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -585,8 +585,8 @@
       "executeOnce": true,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       }
     },
@@ -727,8 +727,8 @@
       "executeOnce": true,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       }
     },
@@ -851,8 +851,8 @@
       "name": "Save model (self-heal)",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       }
     },
@@ -1118,11 +1118,11 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "1c443f90-b52c-44d5-b279-11880f914841",
+  "versionId": "e0e09fe5-31b6-4bbf-9167-add0ced111fc",
   "meta": {
     "instanceId": "07a4d8260167d9ecd79cb24c47377f5fb3355a6ca338d3876c06d28927edfc92"
   },
   "nodeGroups": [],
-  "id": "S87XSGgQ9vGDmbcy",
+  "id": "JODxuGjfCJ2wDobA",
   "tags": []
 }
