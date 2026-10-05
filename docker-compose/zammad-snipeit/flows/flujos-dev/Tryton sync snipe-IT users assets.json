@@ -52,7 +52,7 @@
       "alwaysOutputData": true,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -114,8 +114,8 @@
       "typeVersion": 4.4,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -255,7 +255,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -419,7 +419,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -442,7 +442,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -611,8 +611,8 @@
       "waitBetweenTries": 2000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueErrorOutput"
@@ -673,8 +673,8 @@
       "waitBetweenTries": 2000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -796,8 +796,8 @@
       "waitBetweenTries": 2000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueErrorOutput"
@@ -1132,8 +1132,8 @@
       "waitBetweenTries": 2000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueErrorOutput"
@@ -1275,8 +1275,8 @@
       "waitBetweenTries": 2000,
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueErrorOutput"
@@ -1410,7 +1410,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1446,7 +1446,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1467,7 +1467,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1490,7 +1490,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1513,7 +1513,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1534,7 +1534,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1557,7 +1557,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1578,7 +1578,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -1614,7 +1614,7 @@
       "typeVersion": 2.6,
       "credentials": {
         "postgres": {
-          "id": "h396iT2pyLBjSlWL",
+          "id": "W6UilZkwBxg69G4f",
           "name": "Postgres tryton account"
         }
       }
@@ -1672,9 +1672,9 @@
       "parameters": {
         "workflowId": {
           "__rl": true,
-          "value": "QHc2NJoBedOUJaPp",
+          "value": "Cnq2yvzVCRTKFld5",
           "mode": "list",
-          "cachedResultUrl": "/workflow/QHc2NJoBedOUJaPp",
+          "cachedResultUrl": "/workflow/Cnq2yvzVCRTKFld5",
           "cachedResultName": "Tryton login"
         },
         "workflowInputs": {
@@ -2255,9 +2255,11 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none"
   },
-  "versionId": "57730d1f-bd9f-4194-a5aa-7222a323c643",
-  "meta": null,
+  "versionId": "60988c91-de15-497b-b9c4-3ae5d41c001d",
+  "meta": {
+    "instanceId": "07a4d8260167d9ecd79cb24c47377f5fb3355a6ca338d3876c06d28927edfc92"
+  },
   "nodeGroups": [],
-  "id": "Yv8AlEkGEdwzRJrJ",
+  "id": "yjyUYjVEaZ9UniSs",
   "tags": []
 }
