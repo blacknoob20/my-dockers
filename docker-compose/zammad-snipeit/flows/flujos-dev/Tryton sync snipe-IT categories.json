@@ -34,15 +34,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -56,16 +56,16 @@
       ],
       "id": "225d9a55-aa9b-4d14-8c18-0c34b5b31e65",
       "name": "Create snipe-it category",
-      "credentials": {
-        "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
-        }
-      },
-      "onError": "continueRegularOutput",
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 2000
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -189,8 +189,8 @@
       "name": "Save SnipeIT Category",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       }
     },
@@ -419,8 +419,8 @@
       "name": "Log error",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       },
       "onError": "continueRegularOutput"
@@ -469,8 +469,8 @@
       "alwaysOutputData": true,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
-          "name": "Postgres account"
+          "id": "qJJfZl7PuKahcYb0",
+          "name": "Postgres n8n account"
         }
       }
     },
@@ -552,15 +552,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -576,8 +576,8 @@
       "name": "Find category in Snipe",
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -786,12 +786,12 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "d7a00a2e-cf77-4448-b4b4-bf377de1bff2",
+  "versionId": "79c5ac66-a39b-430e-9a74-9eeb9c18adb4",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "07a4d8260167d9ecd79cb24c47377f5fb3355a6ca338d3876c06d28927edfc92"
   },
   "nodeGroups": [],
-  "id": "aOaoZvxNM7LCjvVS",
+  "id": "Ps2wicy3xI4n37nD",
   "tags": []
 }
