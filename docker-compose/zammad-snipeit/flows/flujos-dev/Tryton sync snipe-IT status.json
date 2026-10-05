@@ -49,11 +49,12 @@
             {
               "id": "workflow_name",
               "displayName": "workflow_name",
-              "required": true,
+              "required": false,
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "execution_id",
@@ -62,7 +63,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "source_system",
@@ -71,7 +73,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "entity",
@@ -80,7 +83,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "entity_id",
@@ -89,7 +93,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "number",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "entity_tag",
@@ -98,7 +103,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "operation",
@@ -107,7 +113,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "tryton_id",
@@ -116,7 +123,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "number",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "snipe_id",
@@ -125,7 +133,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "number",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "operation_detail",
@@ -134,7 +143,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "request_payload",
@@ -142,8 +152,9 @@
               "required": false,
               "defaultMatch": false,
               "display": true,
-              "type": "object",
-              "canBeUsedToMatch": true
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "response_status",
@@ -152,7 +163,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "number",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "response_body",
@@ -160,8 +172,9 @@
               "required": false,
               "defaultMatch": false,
               "display": true,
-              "type": "object",
-              "canBeUsedToMatch": true
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "error_message",
@@ -170,7 +183,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "created_at",
@@ -179,7 +193,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "dateTime",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "retry_count",
@@ -188,7 +203,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "number",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "resolved",
@@ -226,7 +242,7 @@
       "name": "Log error",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       },
@@ -278,7 +294,7 @@
       "alwaysOutputData": true,
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -350,15 +366,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -372,16 +388,16 @@
       ],
       "id": "08543b97-800a-4f39-b45f-f100edb8250f",
       "name": "Create snipe-it status",
-      "credentials": {
-        "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
-        }
-      },
-      "onError": "continueRegularOutput",
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 2000
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -468,6 +484,16 @@
           ],
           "schema": [
             {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
               "id": "tryton_name",
               "displayName": "tryton_name",
               "required": true,
@@ -480,7 +506,7 @@
             {
               "id": "snipe_status_id",
               "displayName": "snipe_status_id",
-              "required": true,
+              "required": false,
               "defaultMatch": false,
               "display": true,
               "type": "number",
@@ -490,11 +516,12 @@
             {
               "id": "snipe_name",
               "displayName": "snipe_name",
-              "required": true,
+              "required": false,
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": false
+              "canBeUsedToMatch": false,
+              "removed": false
             },
             {
               "id": "status_type",
@@ -513,7 +540,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "dateTime",
-              "canBeUsedToMatch": false
+              "canBeUsedToMatch": false,
+              "removed": false
             },
             {
               "id": "updated_at",
@@ -522,7 +550,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "dateTime",
-              "canBeUsedToMatch": false
+              "canBeUsedToMatch": false,
+              "removed": false
             }
           ],
           "attemptToConvertTypes": false,
@@ -540,7 +569,7 @@
       "name": "Save SnipeIT Status",
       "credentials": {
         "postgres": {
-          "id": "vJtGvptYH9m03zLH",
+          "id": "qJJfZl7PuKahcYb0",
           "name": "Postgres n8n account"
         }
       }
@@ -549,9 +578,9 @@
       "parameters": {
         "workflowId": {
           "__rl": true,
-          "value": "QHc2NJoBedOUJaPp",
+          "value": "Cnq2yvzVCRTKFld5",
           "mode": "list",
-          "cachedResultUrl": "/workflow/QHc2NJoBedOUJaPp",
+          "cachedResultUrl": "/workflow/Cnq2yvzVCRTKFld5",
           "cachedResultName": "Tryton login"
         },
         "workflowInputs": {
@@ -665,15 +694,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -687,15 +716,15 @@
       ],
       "id": "956f5d19-821f-4478-a64b-a575c3c01804",
       "name": "Update snipe-it status",
-      "credentials": {
-        "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
-        }
-      },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 2000
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
+        }
+      }
     },
     {
       "parameters": {
@@ -771,15 +800,15 @@
           ]
         },
         "options": {
-          "response": {
-            "response": {
-              "fullResponse": true
-            }
-          },
           "batching": {
             "batch": {
               "batchSize": 1,
               "batchInterval": 1200
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
             }
           },
           "timeout": 30000
@@ -795,8 +824,8 @@
       "name": "Find status in Snipe",
       "credentials": {
         "httpBearerAuth": {
-          "id": "PipxV96bF9YxckC4",
-          "name": "Bearer Auth account"
+          "id": "Adhjdtilu8D9eQs8",
+          "name": "Bearer Auth snipe-it"
         }
       },
       "onError": "continueRegularOutput"
@@ -1094,11 +1123,11 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "50a3e66b-9f02-4e58-8c87-a8a036115414",
+  "versionId": "6b47ade5-ea5e-4711-b7ea-3de947a8a93a",
   "meta": {
     "instanceId": "07a4d8260167d9ecd79cb24c47377f5fb3355a6ca338d3876c06d28927edfc92"
   },
   "nodeGroups": [],
-  "id": "5OesIemPhyWJrGFZ",
+  "id": "DFYH9aXY2QE6uJzl",
   "tags": []
 }
