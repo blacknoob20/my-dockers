@@ -615,15 +615,18 @@ Espejo de `.ai/specs/zammad-tickets.md` (canónico) y `docs/05-integracion-zamma
 
 **Archivo:** `flows/zammad/Zammad enrich ticket assets.json` (vivo trabajo `bgi4JmNIH5wNylf6`, activo; clave `zammad` en `envs/n8n-workflows.{casa,trabajo}.json`).
 
-Sin sync Snipe-IT → Zammad: al crear un ticket, el trigger Zammad (`Action is created` → webhook) dispara el flujo, que consulta el estado **actual** en Snipe-IT y lo escribe en el ticket.
+Sin sync Snipe-IT → Zammad: al crear un ticket, el trigger Zammad (`Action is created` → webhook) dispara el flujo, que consulta el estado **actual** en Snipe-IT y lo escribe en el ticket. Reintento del técnico vía Macro `Reintentar activos Snipe-IT` (tag `snipe_enrichment_retry` + nota interna) → Trigger `Action is updated` + `Tags contains one` → mismo webhook; flujo elimina tag antes del `PUT` (`DELETE /api/v1/tags/remove`) para evitar loops.
 
 ### Flujo
 
 ```
-Zammad ticket created (webhook POST /webhook/zammad-ticket-created)
-      ↓
+Zammad ticket created (webhook POST /webhook/zammad-ticket-created)   Macro técnico retry (tag + nota)
+      ↓                                                                       ↓ (Trigger update+tag)
 Extract Ticket (Set: ticket_id / ticket_number / customer_email)
       ↓
+Remove Retry Tag (DELETE /api/v1/tags/remove: snipe_enrichment_retry; no-op si no existe)
+ ├─ error → Remove Retry Failed (NoOp puente visual) → Log Remove Error → Respond
+      ↓ (ok)
 Has Email? → Sí: Find Snipe User (GET /api/v1/users?email=…&limit=10)
              → Match Snipe User (exacto LOWER; duplicados → id menor)
              → Has User? → Sí: Get Assigned Assets
@@ -631,29 +634,34 @@ Has Email? → Sí: Find Snipe User (GET /api/v1/users?email=…&limit=10)
                → Build Enrichment (count/tags/summary/nota)
              → No: Build Empty (no user) (nota según causa)
            → No: Build Empty (no email) (Set estático)
-      ↓ (mismo contrato: asset_count/tags/summary/note_body)
+       ↓ (mismo contrato: asset_count/tags/summary/note_body)
 Update Zammad Ticket (PUT /api/v1/tickets/{id}: customs + article note internal)
       ↓
-Ticket Updated? (body.id notEmpty) → Log Success / Log Error
-  (INSERT integration_sync_log source_system='zammad' entity='ticket' operation='enrich_assets')
+Ticket Updated? (body.id notEmpty) → Log Success / Add Error Note → Add Retry Tag → Log Error
+  (INSERT integration_sync_log source_system='zammad' entity='ticket' operation='enrich_assets'; error branch añade nota interna + re-marca tag)
       ↓
 Respond ({ok, ticket_id, ticket_number, log_status})
 ```
 
-- **Contrato UX (2026-09-14, 5 líneas `snipe_asset_summary`; 2026-09-15 tabla ASCII `note_body`):** `snipe_asset_summary` usa bloque `ACTIVOS SNIPE-IT (N)` + `--------------------` + N×(`NN modelo`/`   categoría`/`   tag`/`   estado`/`   S/N serial`) ordenados por `asset_tag` (5 líneas por activo, `categoría=r.category.name` identifica mouse/monitor/etc, blank line entre bloques, una línea por dato sin etiquetas largas, valores reales Snipe-IT sin conversión `OK`/`MAL`; vacío si `N=0`); `note_body` cuando `N>0` es tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` + filas `| 01 | modelo | categoría | tag | estado | serial |` (anchos `max(header, celdas)` +2, celdas sanitizadas `\r/\n/\t/|→/`, `padEnd`, monospace `text/plain`, alineación perfecta).
+- **Contrato UX (2026-10-05, 4 líneas `snipe_asset_summary` sin cabecera; 2026-09-15 tabla ASCII `note_body`):** `snipe_asset_summary` usa N×(`NN categoría (modelo)`/`   tag`/`   estado`/`   S/N serial`) separados por blank line, ordenados por `asset_tag` (categoría=`r.category.name`, modelo=`r.model.name`, `S/N` vacío si `serial='s/n'`, una línea por dato sin etiquetas largas, valores reales Snipe-IT sin conversión `OK`/`MAL`; vacío si `N=0`; **sin** cabecera `ACTIVOS SNIPE-IT (N)`); `note_body` cuando `N>0` es tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` + filas `| 01 | modelo | categoría | tag | estado | serial |` (anchos `max(header, celdas)` +2, celdas sanitizadas `\r/\n/\t/|→/`, `padEnd`, monospace `text/plain`, alineación perfecta).
 - **PUT, no POST** (POST crearía un ticket nuevo); sin tabla nueva.
-- **Anti-loop:** el trigger solo reacciona a `created`; el `PUT` es `update`.
+- **Anti-loop:** el trigger `created` solo reacciona a tickets nuevos; el `PUT` del flujo es `update` y no lo dispara. El Trigger de retry (`Tags contains one`) desaparece antes del `PUT` (`DELETE` del tag), por lo que el `PUT` con nota ASCII no vuelve a disparar.
 - **`assigned_type` URL-encodeado** (`App%5CModels%5CUser`).
 - **Nodos Code — clean code (2026-09-14):** los 3 `Code` llevan manual en cabecera
   + constantes y helpers puros:
   `Match Snipe User` (`normalizeEmail`/`isSnipeFetchError`/`findExactEmailMatches`/`sortByIdAsc`,
   `FALLBACK_MAX_ID=9e15`), `Build Enrichment` (`isFetchError`/`sortByAssetTag`/`formatAssetBlock`/`buildAsciiTable`/`buildSummaryBlock`,
   `MSG_FETCH_ERROR`/`MSG_NO_ASSETS`/`FALLBACK_MODEL/CATEGORY/STATUS/TAG/SERIAL`, `TABLE_HEADERS=['#','MODELO','CATEGORIA','TAG','ESTADO','S/N']`, helpers arrow `sanitizeCell`/`padCell`,
-  `summary` 5 líneas/bloque con `r.category.name`, `note` tabla ASCII con anchos `max(header, celdas)` +2), `Build Empty (no user)`
+  `summary` 4 líneas/bloque sin cabecera (`NN categoría (modelo)` con `r.category.name` + `r.model.name`), `note` tabla ASCII con anchos `max(header, celdas)` +2), `Build Empty (no user)`
   (`MSG_SNIPE_FETCH_ERROR`/`buildMissingUserNote`). Verificado con harness
   (duplicados id menor, error red, 4 activos reales, fallbacks `Modelo?/Categoría?/Estado?/s/n`, tabla alineada). Espejo de `.ai/specs/zammad-tickets.md`.
   > **Fix 2026-09-14 (categoría):** `Build Enrichment` añade `r.category.name` como 2ª línea por activo.
   > **Fix 2026-09-15 (tabla ASCII nota):** `Build Enrichment` separa `summary` (bloque 5 líneas) de `note` (tabla ASCII `TABLE_HEADERS`/`sanitizeCell`/`padCell`/`buildAsciiTable`, anchos dinámicos, alineación perfecta, sin columnas torcidas).
+  > **Fix 2026-09-16 (reintento técnico):** Macro `Reintentar activos Snipe-IT` (tag + nota interna) + Trigger `update` con `Tags contains one` + nodo `Remove Retry Tag` (`HTTP` `DELETE /api/v1/tags/remove` con `httpHeaderAuth`, `retryOnFail 3`, tras `Extract Ticket` y con 2 expresiones a `$('Extract Ticket')`) antes del `PUT`; conserva otros tags, evita loop; si el `PUT` falla, 2ª pulsación de la macro reintenta.
+  - **Log Remove Error** (`…:880`): en rama `Remove Retry Tag` error (`onError: continueErrorOutput` → `Remove Retry Failed` puente visual `NoOp`) registra el fallo de credencial en `integration_sync_log` (tag persiste en Overview).
+  > **Fix 2026-09-17 (feedback de fallo):** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add` re-marca) antes de `Log Error`; el técnico ve el error en el hilo y en el Overview.
+  > **Fix 2026-10-05 (puente visual error):** `NoOp Tag does'nt exist` (typo + apóstrofe, colgado de 2ª salida `main` de un `HTTP` que nunca dispara) renombrado a `Remove Retry Failed` y recableado a `Remove Retry Tag error → Remove Retry Failed → Log Remove Error`; `main` queda solo a `Has Email?`.
+  > **Fix 2026-10-05 (sync formato summary):** el summary vivo (4 líneas sin cabecera, `NN categoría (modelo)`) divergía de docs/spec (5 líneas con cabecera `ACTIVOS SNIPE-IT (N)`) desde una edición en UI del 2026-09-16 sin exportar; decisión: mantener el formato 4 líneas y sincronizar spec/docs/checklist. La cabecera queda solo en la nota ASCII. Verificado E2E 2026-10-05 (`72019`, 77 activos + negativos + retry).
 - **Credencial Zammad:** `httpHeaderAuth` (`Zammad Header Auth`,
   `Authorization: Token token=...`); sentinela `ZAMMAD_HEADER_PENDIENTE` hasta
   crearla en cada n8n (remapeada por `n8n-remap.sh` v1.3.0+, ver §4.8 y spec).

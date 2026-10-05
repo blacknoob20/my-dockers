@@ -31,14 +31,20 @@ La integración se compone de un **sub-workflow de autenticación** y **workflow
 Sin sync Snipe-IT → Zammad: al crear un ticket, webhook → n8n consulta el
 estado **actual** en Snipe-IT (`users?email` → match LOWER exacto →
 `hardware?assigned_to+assigned_type`) y hace `PUT` al ticket con los customs
-`snipe_asset_count/tags/summary` + nota interna. Solo `ticket created`
-(anti-loop), auditoría en `integration_sync_log`, sin tabla nueva.
+`snipe_asset_count/tags/summary` + nota interna. `ticket created` (anti-loop);
+reintento del técnico vía Macro `Reintentar activos Snipe-IT` (tag `snipe_enrichment_retry`
++ nota interna) → Trigger `update` + `Tags contains one` → mismo webhook; flujo
+elimina tag antes del `PUT` (`DELETE /api/v1/tags/remove`) y lo preserva si falla.
+Auditoría en `integration_sync_log`, sin tabla nueva.
 Contrato canónico en `.ai/specs/zammad-tickets.md`, guía en
 `docs/05-integracion-zammad-snipeit.md`, espejo en `docs/04` §4.9.
-Formato UX 2026-09-14 (5 líneas, `snipe_asset_summary`): `ACTIVOS SNIPE-IT (N)` + `--------------------` + N×(`NN modelo`/`   categoría`/`   tag`/`   estado`/`   S/N serial`), orden `asset_tag`, categoría=`r.category.name` (identifica mouse/monitor/etc), datos reales Snipe-IT sin conversión (ver spec Zammad). `note_body` desde 2026-09-15 usa tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` con anchos `max(header, celdas)` +2 y celdas sanitizadas (`padEnd`, alineación perfecta).
+Formato UX vigente 2026-10-05 (`snipe_asset_summary`, 4 líneas sin cabecera): N×(`NN categoría (modelo)`/`   tag`/`   estado`/`   S/N serial`) con blank line, orden `asset_tag`, categoría=`r.category.name`, modelo=`r.model.name`, `S/N` vacío si `serial='s/n'`, datos reales Snipe-IT sin conversión (ver spec Zammad). `note_body` desde 2026-09-15 usa tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` con anchos `max(header, celdas)` +2 y celdas sanitizadas (`padEnd`, alineación perfecta).
 > **Refactor 2026-09-14 (clean code):** los 3 `Code` (`Match Snipe User`, `Build Enrichment`, `Build Empty (no user)`) reescritos solo para legibilidad: encabezado manual + constantes + helpers puros, sin cambio de comportamiento ni de literales. Ver harness en spec Zammad.
 > **Fix 2026-09-14 (categoría):** `Build Enrichment` añade `r.category.name` como 2ª línea por activo (5 líneas/bloque).
 > **Fix 2026-09-15 (tabla ASCII nota):** `Build Enrichment` separa `summary` (bloque 5 líneas) de `note` (tabla ASCII con `TABLE_HEADERS`/`sanitizeCell`/`padCell`/`buildAsciiTable`, anchos dinámicos, sin columnas torcidas).
+> **Fix 2026-09-16 (reintento técnico):** Macro `Reintentar activos Snipe-IT` (tag + nota interna) + Trigger `update` con `Tags contains one` + nodo `Remove Retry Tag` (`HTTP` `DELETE /api/v1/tags/remove` con `httpHeaderAuth`, `retryOnFail 3`, tras `Extract Ticket` y con 2 expresiones a `$('Extract Ticket')`) antes del `PUT`; conserva otros tags, evita loop, y requiere 2ª pulsación si el `PUT` falla.
+> **Fix 2026-09-17 (feedback de fallo):** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota interna `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add`) antes de `Log Error`; el técnico ve el error en el hilo y el tag re-marcado en el Overview `Reintentos activos pendientes`.
+> **Fix 2026-10-05 (sync formato summary):** se confirma el formato 4 líneas sin cabecera (vivo desde 2026-09-16 por edición en UI sin exportar) y se sincronizan spec Zammad/docs/checklist; antes decían 5 líneas con cabecera. Ver Fix 2026-10-05 en `.ai/specs/zammad-tickets.md`.
 
 ---
 

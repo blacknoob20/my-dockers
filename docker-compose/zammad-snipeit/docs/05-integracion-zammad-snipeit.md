@@ -127,7 +127,7 @@ internos → *Update Database* → mismo reinicio.
 }
 ```
 
-**Trigger** (Admin → Gestionar → Triggers → Nuevo):
+**Trigger principal** (Admin → Gestionar → Triggers → Nuevo): ticket nuevo
 
 | Campo | Valor |
 |-------|-------|
@@ -139,12 +139,44 @@ internos → *Update Database* → mismo reinicio.
 
 > Solo `created`: las actualizaciones del propio flujo (`PUT`) no re-disparan.
 
+**Macro + Trigger de reintento** (para técnicos, mismo webhook)
+
+Macro `Reintentar activos Snipe-IT` (Admin → Macros → Nuevo):
+
+| Paso | Acción | Valor |
+|------|--------|-------|
+| 1 | Ticket → Tags | `add` `snipe_enrichment_retry` |
+| 2 | Artículo | `type: note`, `internal: true`, `subject: Activos Snipe-IT solicitado`, `body: Reintento de activos Snipe-IT solicitado` |
+
+> El tag lo agrega la Macro con un clic del técnico; la nota interna es necesaria
+> porque `ticket.tags` solo no dispara `Action is updated` (limitación documentada).
+> `tag_remove` en n8n elimina solo ese tag después (no-op si no existe).
+
+Trigger `Reintentar activos Snipe-IT` (Admin → Triggers → Nuevo):
+
+| Campo | Valor |
+|-------|-------|
+| Nombre | `Reintentar activos Snipe-IT` |
+| Activated by | `Action` |
+| Action execution | `Selective` |
+| Condiciones | `Ticket → Action → is → updated` **AND** `Ticket → Tags → contains one → snipe_enrichment_retry` |
+| Acción | `Notification → Webhook → n8n enrich ticket` |
+
 Alternativa por consola (mismo resultado, verificado 2026-09-10):
 
 ```bash
 docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
   "Trigger.create!(name: 'Enriquecer ticket con Snipe-IT', \
   condition: {'ticket.action' => {'operator' => 'is', 'value' => 'create'}}, \
+  perform: {'notification.webhook' => {'webhook_id' => '1'}}, \
+  activator: 'action', execution_condition_mode: 'selective', \
+  active: true, created_by_id: 1, updated_by_id: 1)"
+
+Trigger retry (mismo webhook):
+
+docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
+  "Trigger.create!(name: 'Reintentar activos Snipe-IT', \
+  condition: {'ticket.action' => {'operator' => 'is', 'value' => 'update'}, 'ticket.tags' => {'operator' => 'contains one', 'value' => 'snipe_enrichment_retry'}}, \
   perform: {'notification.webhook' => {'webhook_id' => '1'}}, \
   activator: 'action', execution_condition_mode: 'selective', \
   active: true, created_by_id: 1, updated_by_id: 1)"
@@ -156,15 +188,21 @@ docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
 ## 5.8 Pruebas
 
 1. Cliente con 2–4 activos asignados en Snipe-IT → crear ticket → customs con
-   `N`/tags/`snipe_asset_summary` bloque `ACTIVOS SNIPE-IT (N)` + `--------------------` + `NN modelo`/`   categoría`/`   tag`/`   estado`/`   S/N serial` (5 líneas/bloque, categoría=`r.category.name`, datos reales Snipe-IT) + nota interna tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` (anchos `max(header, celdas)` +2, `padEnd`, sanitizada, alineación perfecta).
+   `N`/tags/`snipe_asset_summary` bloque **4 líneas sin cabecera** `NN categoría (modelo)`/`   tag`/`   estado`/`   S/N serial` (categoría=`r.category.name`, modelo=`r.model.name`, `S/N` vacío si `s/n`, blank line entre bloques, datos reales Snipe-IT) + nota interna tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` (anchos `max(header, celdas)` +2, `padEnd`, sanitizada, alineación perfecta).
 2. Cambiar un activo en Snipe-IT → nuevo ticket → refleja el cambio.
 3. Cliente inexistente en Snipe-IT → `0`/vacíos + nota explicativa.
 4. Cliente sin activos → `0`/vacíos + nota.
 5. Email con mayúsculas/espacios → match igual (normalización LOWER+trim).
 6. Auditoría: `SELECT * FROM integration_sync_log WHERE entity='ticket' ORDER BY id DESC LIMIT 5;`
 7. Confirmar que el `PUT` no genera una segunda ejecución del webhook.
+8. Reintento técnico (mismo ticket): aplicar Macro `Reintentar activos Snipe-IT` → Trigger `update`+tag dispara mismo webhook → n8n elimina tag antes del `PUT` y actualiza ticket con tabla ASCII (una sola ejecución, sin loop, tag desaparece).
+9. Reintento fallido: provocar `PUT` 422 (p. ej. `article` sin body) → verificar nota interna `Activos Snipe-IT (error)` + tag `snipe_enrichment_retry` re-agregado y visible en Overview `Reintentos activos pendientes`.
 
-> **Formato UX 2026-09-14 (5 líneas `snipe_asset_summary`) + 2026-09-15 (tabla ASCII `note_body`):** `snipe_asset_summary` usa bloque `ACTIVOS SNIPE-IT (N)` + `--------------------` + N×(`NN modelo`/`   categoría`/`   tag`/`   estado`/`   S/N serial`) orden por `asset_tag` (5 líneas/bloque, categoría=`r.category.name`, blank line, valores reales sin `OK`/`MAL`); `note_body` cuando `N>0` es tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` + filas `| 01 | … |` (anchos `max(header, celdas)` +2, celdas sanitizadas `\r/\n/\t/|→/`, `padEnd`, alineación perfecta). Ejemplo en spec `.ai/specs/zammad-tickets.md` (bloque 5 líneas y tabla 2 activos).
+> **Formato UX vigente 2026-10-05 (4 líneas `snipe_asset_summary`, sin cabecera) + 2026-09-15 (tabla ASCII `note_body`):** `snipe_asset_summary` usa N×(`NN categoría (modelo)`/`   tag`/`   estado`/`   S/N serial`) separados por blank line, orden por `asset_tag` (categoría=`r.category.name`, `S/N` vacío si `serial='s/n'`, valores reales sin `OK`/`MAL`, **sin** cabecera `ACTIVOS SNIPE-IT (N)`); `note_body` cuando `N>0` es tabla ASCII `ACTIVOS SNIPE-IT (N)` + `+---+`/`| # | MODELO | CATEGORIA | TAG | ESTADO | S/N |`/`+---+` + filas `| 01 | … |` (anchos `max(header, celdas)` +2, celdas sanitizadas `\r/\n/\t/|→/`, `padEnd`, alineación perfecta). Ejemplo en spec `.ai/specs/zammad-tickets.md` (bloque 4 líneas y tabla 2 activos).
+> **Fix 2026-10-05 (sync formato):** el summary vivo venía en 4 líneas sin cabecera desde el
+> 2026-09-16 (edición en UI de n8n sin exportar) mientras docs/spec decían 5 líneas con cabecera;
+> decisión: se mantiene el formato 4 líneas y se sincronizan docs/spec/checklist (ver Fix 2026-10-05
+> en el spec). Re-verificado end-to-end el 2026-10-05: ticket `72019` (77 activos) + negativos.
 > **Datos de prueba:** el caso positivo exige un email que exista en Zammad
 > (customer del ticket) **y** en Snipe-IT (usuario con activos). En el lab no
 > había solape: se creó el customer `adriana.leon@guayas.gob.ec` (1 activo,
@@ -183,6 +221,8 @@ docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
 | Sentinela sin remapear | Crear la credencial (§5.6.1), anotar IDs y re-ejecutar `n8n-remap.sh` (v1.3.0+) |
 | 401 `Can't find User for Token` con token "correcto" | Si el `.env` tiene comentario inline (`TOKEN=abc # nota`), los lectores `cut -d= -f2-` lo pegan al valor. Los scripts ya recortan con `cut -d' ' -f1`; preferir comentarios en línea propia |
 | `ok:false` con `ticket_id: 0` y `customer_email: ""` | `Extract Ticket` leyó fuera de `$json.body` (n8n envuelve el payload del webhook). > **Fix 2026-09-10:** leer `$json.body?.ticket_id` con fallback plano; verificado en exec 1833 (`integration_sync_log` ids 15-16). |
+| Reintento técnico no dispara | La Macro solo agrega `snipe_enrichment_retry`; `ticket.tags` no dispara `Action is updated`. > **Fix 2026-09-16:** Macro con 2 acciones: `Tags add` + nota interna `Reintento de activos Snipe-IT solicitado`. El flujo elimina solo ese tag antes del `PUT` (`DELETE /api/v1/tags/remove`, no-op si no existe), evitando loop; si el `PUT` falla, la macro se vuelve a pulsar. |
+| Reintento fallido sin feedback | `PUT` fallido dejaba solo `Log Error` en Postgres sin señal en Zammad. > **Fix 2026-09-17:** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add`); el técnico ve el error en el hilo y el tag en el Overview. |
 | `Log Error` con `{"code":"ERR_INVALID_HTTP_TOKEN"}` | Credencial Header Auth mal formada. Caso real 2026-09-10: el campo **Name** decía `Zammad ticket auth` (espacios = header name inválido → Node rechaza antes de enviar) y el **Value** era `=<token>` (sin prefijo `Token token=`). > **Fix 2026-09-10:** Name `Authorization`, Value `Token token=<token>` escrito a mano; no es 401/403. |
 | `ok:true` pero el ticket no cambia (PUT 200, Rails muestra solo `{"id" => "3"}`) | Al nodo HTTP le falta `"sendBody": true`: n8n ignora `jsonBody` y envía cuerpo vacío. > **Fix 2026-09-10:** añadir `"sendBody": true` en `Update Zammad Ticket` + push; verificado por barrido de todos los POST/PUT/PATCH de `flows/*/*.json` (era el único sin la llave). |
 | Token visible en `integration_sync_log` | `Log Error` serializaba `$json.error` crudo, que incluye `options.headers.Authorization`. > **Fix 2026-09-10:** `Log Error` solo guarda `{message, code, status}`; fila afectada redactada por SQL. Nunca guardar el error crudo de un HTTP con auth. |
