@@ -1,0 +1,560 @@
+================================================================================
+INSTRUCTIVO DE IMPLEMENTACION
+Integracion Tryton -> n8n -> Snipe-IT + Zammad
+================================================================================
+
+ALCANCE
+  Pasos para implementar el flujo de integracion en una instalacion existente
+  de n8n, Snipe-IT, Zammad y Tryton. No instala infraestructura ni el ERP.
+  Para el despliegue Docker ver docs/manual-implementacion.md.
+
+TIEMPO ESTIMADO
+  4 a 6 horas, mas la primera sync completa (horas segun volumen).
+
+LEYENDA
+  [OK]     Resultado esperado que permite avanzar.
+  [FAIL]   Resultado que obliga a detenerse e ir al ANEXO A.
+  <VALOR>  Reemplazar por el dato real de tu instalacion.
+  $        Comando en terminal. # es comentario (no copiar el #).
+
+FUENTES DE DETALLE (mismo repo, stack docker-compose/zammad-snipeit/)
+  docs/01-tryton-usuario-permisos.md    Usuario y permisos Tryton
+  docs/02-tryton-protocolo-jsonrpc.md   Protocolo JSON-RPC
+  docs/03-integracion-n8n-tryton.md     Sub-workflow de login
+  docs/04-workflows-sincronizacion.md   Workflows de sincronizacion
+  docs/05-integracion-zammad-snipeit.md Enriquecimiento de tickets
+  .ai/specs/tryton-activos.md          Spec canonico (contratos y fixes)
+  .ai/specs/zammad-tickets.md          Spec canonico Zammad
+
+--------------------------------------------------------------------------------
+INDICE
+--------------------------------------------------------------------------------
+  FASE 0 | PRERREQUISITOS VERIFICABLES
+  FASE 1 | TRYTON: USUARIO, GRUPO Y ACCESO
+  FASE 2 | PROTOCOLO JSON-RPC
+  FASE 3 | N8N: VARIABLES, TABLAS Y CREDENCIALES
+  FASE 4 | N8N: IMPORTAR FLUJOS Y REMAPEAR
+  FASE 5 | SNIPE-IT: PROVISION Y PRIMERA SYNC
+  FASE 6 | ZAMMAD: OBJETOS, WEBHOOK Y REINTENTO
+  FASE 7 | ACEPTACION END-TO-END
+  ANEXO A | TROUBLESHOOTING
+  ANEXO B | ROLLBACK Y MANTENIMIENTO
+  ANEXO C | MATRIZ DE VARIABLES POR AMBIENTE
+
+================================================================================
+FASE 0 | PRERREQUISITOS VERIFICABLES
+================================================================================
+
+0.1 Versiones minimas
+  Tryton 6.x o superior (con modulo de activos instalado).
+  n8n 1.x/2.x operativo con acceso a variables de entorno en nodos ($env).
+  Snipe-IT operativo con API. Zammad operativo con API.
+
+0.2 Red (desde el servidor/host donde corre n8n)
+  HACER:
+    $ curl -sf -o /dev/null -w "%{http_code}\n" <TRYTON_URL>/
+    $ curl -sf <SNIPE_HOST>/api/v1/categories -H "Accept: application/json"
+    $ curl -sf <ZAMMAD_HOST>/api/v1/tickets -o /dev/null -w "%{http_code}\n"
+
+  ESPERADO:
+    Tryton responde HTTP (cualquier codigo, pero hay conexion).
+    Snipe-IT y Zammad responden 200 o 401 (401 = hay conexion, falta token).
+
+  NOTA: dentro de Docker usa nombres internos (ej. http://snipe-it:80 y
+  http://zammad-nginx:8080), NUNCA localhost, salvo que n8n corra fuera de
+  Docker. Ver ANEXO A si hay ECONNREFUSED.
+
+0.3 Herramientas
+  curl, jq, psql (o acceso SQL a la BD de n8n), bash.
+
+0.4 Accesos admin necesarios
+  Tryton: crear grupo y usuario.
+  Snipe-IT: token API y custom fields.
+  Zammad: Admin para objetos y tokens.
+  n8n: owner para importar workflows y crear credenciales.
+  PG del ERP: rol de lectura para titulares.
+  BD de n8n: crear tablas de mapa.
+
+0.5 Nombre del ambiente
+  Decidir <ENV> (ej. sede-quito, planta-2). Se usa en:
+    envs/n8n-creds.<ENV>.json
+    envs/n8n-workflows.<ENV>.json
+
+================================================================================
+FASE 1 | TRYTON: USUARIO, GRUPO Y ACCESO
+================================================================================
+
+Objetivo: usuario de servicio solo-lectura para JSON-RPC + rol PG de
+lectura para empleados. Detalle: docs/01.
+
+<b>1.1 Crear el grupo</b>
+  <em>HACER (Tryton: Administracion -> Usuarios -> Grupos -> Nuevo):</em>
+
+    <b>Nombre</b>: integracion_n8n
+    <b>Descripcion</b>: Grupo de solo lectura para integracion via API
+    <b>Pestana Accesos: agregar SOLO lectura (R) al modelo</b>:
+      asset   (activos; es el modelo real del sync, NO account.asset)
+    <b>Opcional (solo si se amplia la integracion)</b>: account.asset,
+    company.employee, company.department, party.party, party.address,
+    party.contact_mechanism.
+
+    Guardar.
+
+<b>1.2 Crear el usuario</b>
+  <em>HACER (Administracion -> Usuarios -> Usuarios -> Nuevo):</em>
+
+    <b>Usuario</b>: svc_n8n
+    <b>Nombre</b>: Integracion N8N
+    <b>Pestana Grupos</b>: agregar integracion_n8n.
+    <b>Pestana Preferencias</b>: definir contrasena (guardarla en el gestor de
+    secretos; ira a TRYTON_PASS, nunca al repo).
+
+    Guardar.
+
+  ESPERADO: [OK] El usuario existe y pertenece al grupo.
+
+<b>1.3 Rol PG de solo lectura al ERP</b>
+  El sub-workflow de titulares NO usa company.employee por API: lee
+  empleados ACTIVOS con contrato vigente directo en PostgreSQL
+  (res_user.login con forma login@dominio, contrato mas reciente).
+
+  <b>HACER</b>
+    Crear rol PG con SELECT sobre las tablas de usuarios/empleados/
+    contratos del ERP y anotar:
+      TRYTON_DB_HOST, TRYTON_DB_PORT, TRYTON_DB_NAME,
+      TRYTON_DB_USER, TRYTON_DB_PASSWORD
+
+<b>1.4 Verificar login JSON-RPC</b>
+  <b>HACER</b> (reemplazar <TRYTON_URL>, <TRYTON_DB>, <USER>, <PASS>):
+    $ curl -X POST "<TRYTON_URL>/<TRYTON_DB>/" \
+        -H "Content-Type: application/json" \
+        -d '{"id":0,"method":"common.db.login",\
+"params":["<USER>",{"password":"<PASS>","device_cookie":null},"es"]}'
+
+  <b>ESPERADO</b>:
+    {"id":0,"result":[<uid>,"<session_token>"]}
+    Anotar <uid>.
+
+  <b>SI FALLA</b>:
+    {"error":...} -> revisar usuario/grupo/contrasena (ANEXO A).
+
+<b>1.5 Verificar lectura de activos</b>
+  <b>HACER</b>:
+    $ AUTH=$(echo -n "<USER>:<uid>:<session_token>" | base64 -w0)
+    $ curl -X POST "<TRYTON_URL>/<TRYTON_DB>/" \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Session $AUTH" \
+        -d '{"id":0,"method":"model.asset.search_read",\
+"params":[[["asset_type_new","in",[<IDS_TIPOS_IT>]]],0,3,null,\
+["id","code","name","asset_state"],{}]}'
+
+  <b>ESPERADO</b>: [OK] result con hasta 3 activos.
+
+  <b>NOTA</b> sobre <IDS_TIPOS_IT>:
+    IDs de tipos de informatica EN TU Tryton. Los de referencia son
+    [6,39,40,48,61,92]; si tu ERP difiere, lista los tipos con fields_get
+    o con tu admin y ajusta AQUI, en el script
+    scripts/tryton-listar-activos.sh y en los 2 nodos Search assets /
+    Read Owned Assets (ver FASE 4 y docs/02).
+
+1.6 Header Host (solo si Tryton lo exige)
+  Si el Tryton exige un Host especifico (proxy con SNI, backend que
+  rechaza el Host por defecto), definir TRYTON_HTTP_HOST con el hostname
+  exacto (sin esquema ni puerto, salvo que el backend lo pida con puerto).
+
+  IMPORTANTE: en instalaciones nuevas definir SIEMPRE TRYTON_HTTP_HOST
+  con el hostname de tu Tryton. Si se deja vacio, los 5 nodos usan un
+  fallback a un Host historico de produccion que no existe en tu red.
+
+================================================================================
+FASE 2 | PROTOCOLO JSON-RPC
+================================================================================
+
+<b>Detalle</b>: docs/02. Endpoint: POST <TRYTON_URL>/<TRYTON_DB>/ con
+Content-Type: application/json (NO application/json-rpc).
+
+<b><em>2.1 Autenticacion</em></b>
+  Login: common.db.login -> base64(user:uid:session) ->
+  header "Authorization: Session <base64>".
+
+<b><em>2.2 Lectura de datos</em></b>
+  model.asset.search_read [dominio, offset, limit, orden, campos, contexto].
+  Campos del sync: id, code, internal_code, name, asset_state,
+  asset_type_new.rec_name, actual_value, category.rec_name,
+  company.rec_name, current_owner.rec_name, asset_model.rec_name.
+  Relaciones: <campo>.rec_name.
+
+<b><em>2.3 Incremental</em></b>
+  El orquestador filtra OR(write_date,create_date) >= since, donde
+  since = MAX(finished_at) - 2h de tryton_snipe_run_summary;
+  since NULL = barrido completo.
+  Titulares exige ademas ["current_owner","!=",null].
+
+<b><em>2.4 Catalogo de estados</em></b>
+  model.asset.fields_get [["asset_state"],{}].
+
+<b><em>2.5 Validar sesion cacheada</em></b>
+  model.res.user.get_preferences [false,{}]; si responde error
+  "Session expired" -> re-login. Es lo que hace el sub-workflow.
+
+<b><em>2.6 Throttle</em></b>
+  Tryton: maximo 1 request cada 3 segundos.
+  Snipe-IT: maximo ~120/min (los flujos ya traen batching 1/1200ms).
+
+================================================================================
+FASE 3 | N8N: VARIABLES, TABLAS Y CREDENCIALES
+================================================================================
+
+<b><em>3.1 Variables de entorno</em></b>
+  n8n lee su .env al arrancar; tras cambiarlo, recrear n8n.
+
+  HACER (editar envs/n8n.env, ver plantilla envs/n8n.env.example):
+    TRYTON_URL, TRYTON_DB, TRYTON_USER, TRYTON_PASS (JSON-RPC)
+    TRYTON_HTTP_HOST (ver FASE 1.6; definir siempre en instalaciones nuevas)
+    TRYTON_DB_HOST/PORT/NAME/USER/PASSWORD (PG ERP, FASE 1.3)
+    SNIPE_HOST (base interna, ej. http://snipe-it:80), SNIPEIT_TOKEN
+    ZAMMAD_HOST (interno, ej. http://zammad-nginx:8080)
+    ZAMMAD_TOKEN (Agent svc-n8n)
+    ZAMMAD_TOKEN_PROV (Admin temporal, solo FASE 6)
+    MAIL_FROM/_NAME, MAIL_TO/_NAME, MAIL_BODY, MAIL_TOKEN (avisos)
+    N8N_BLOCK_ENV_ACCESS_IN_NODE=false (obligatorio para $env)
+    N8N_RUNNERS_TASK_TIMEOUT=3600
+    N8N_RUNNERS_MAX_OLD_SPACE_SIZE=4096
+    EXECUTIONS_DATA_PRUNE=true, MAX_AGE=168, MAX_COUNT=500
+    N8N_ENCRYPTION_KEY=<hex 16 bytes> (definir ANTES del primer arranque;
+    si se agrega despues, lo cifrado previo no se descifra)
+
+<b><em>3.2 Tablas en la BD de n8n</em></b>
+  HACER (una vez; idempotente):
+    Aplicar sql/init-sync-tables.sql contra la BD n8n con psql:
+      tryton_snipe_category_map, tryton_snipe_model_map,
+      tryton_snipe_status_map, staging_tryton_assets,
+      tryton_snipe_asset_map, tryton_snipe_run_summary,
+      staging_titular, snipe_titular_map, snipe_titular_user_map,
+      integration_sync_log (auditoria)
+
+  ESPERADO: [OK] SELECT count(*) de cada una responde 0 (vacias, sin error).
+
+<b><em>3.3 Credenciales en n8n</em></b>
+  HACER (Credentials -> Add credential), anotar cada ID:
+    a) Postgres "n8n" (BD propia de n8n) -> rol pg_n8n
+    b) Postgres "ERP Tryton (lectura)" (FASE 1.3) -> rol pg_tryton
+       El nodo "Query Active Employees" debe usar ESTA (el remap lo
+       asigna por nombre de nodo).
+    c) HTTP Bearer "Snipe-IT" (SNIPE_HOST + SNIPEIT_TOKEN)
+    d) HTTP Header Auth "Zammad" (Authorization: Token token=... con
+       ZAMMAD_TOKEN). Solo la exige el flujo Zammad.
+
+<b><em>3.4 Mapas del ambiente</em></b>
+  HACER:
+    Copiar envs/n8n-creds.example.json -> envs/n8n-creds.<ENV>.json y
+    rellenar los 3-4 IDs del paso 3.3.
+    Copiar envs/n8n-workflows.example.json -> envs/n8n-workflows.<ENV>.json
+    y rellenar los 8 IDs vivos (los veras tras importar en FASE 4; puedes
+    dejar EJEMPLO_* y completarlos despues del primer import).
+
+================================================================================
+FASE 4 | N8N: IMPORTAR FLUJOS Y REMAPEAR
+================================================================================
+
+Orden de importacion (Workflows -> Import from File); los hijos ANTES
+que el orquestador:
+  1. flows/tryton/Tryton login.json
+  2. flows/flujos-dev/Tryton sync snipe-IT categories.json
+  3. flows/flujos-dev/Tryton sync snipe-IT models.json
+  4. flows/flujos-dev/Tryton sync snipe-IT status.json
+  5. flows/flujos-dev/Tryton sync snipe-IT assets.json
+  6. flows/flujos-dev/Tryton sync snipe-IT users assets.json
+  7. flows/flujos-dev/Tryton sync snipe-IT assets orchestrator.json
+  8. flows/zammad/Zammad enrich ticket assets.json (se configura en FASE 6)
+
+4.1 Asignar credenciales
+  HACER (tras importar, abrir cada workflow):
+    Postgres de la BD n8n -> credencial (a)
+    Nodos contra el ERP ("Query Active Employees", "Read Owned Assets"
+    si usa PG) -> credencial (b)
+    Nodos Snipe-IT -> credencial (c)
+
+4.2 Anotar IDs vivos
+  HACER:
+    Anotar los 8 IDs vivos (estan en la URL al abrir cada workflow) y
+    completar envs/n8n-workflows.<ENV>.json.
+
+4.3 Remapear snapshots al ambiente
+  HACER (no toca el repo; sale a /tmp):
+    $ ./scripts/n8n-remap.sh --to <ENV> --dry-run \
+        flows/flujos-dev/*.json flows/tryton/*.json flows/zammad/*.json
+
+  ESPERADO: [OK] Conteos con sentido (pg_n8n/pg_tryton/bearer/wf) y sin
+  avisos, o avisos comprendidos (header sin zammad_header solo afecta a
+  Zammad).
+
+  HACER:
+    $ ./scripts/n8n-remap.sh --to <ENV> \
+        flows/flujos-dev/*.json flows/tryton/*.json flows/zammad/*.json
+    $ ls /tmp/n8n-remap/<ENV>/
+
+  Reimportar los remapeados (o publicar con push --to <ENV> --dry-run
+  primero y luego push real; el push valida nombre+ID vivo, exige
+  confirmacion y guarda backup en /tmp/n8n-push/<ENV>).
+
+4.4 Probar el login
+  HACER:
+    Ejecutar "Tryton login" manual con input {"ok":true}.
+
+  ESPERADO: [OK] Finish devuelve {"authorization":"Session ..."}.
+  SI FALLA: Mail notif + Stop and Error -> revisar TRYTON_* y red.
+
+4.5 Ajustar IDs de tipos (si tu ERP difiere)
+  HACER:
+    Editar el dominio asset_type_new en "Search assets" (orquestador),
+    "Read Owned Assets" (users) y scripts/tryton-listar-activos.sh
+    (variable IT_ASSET_TYPES).
+
+================================================================================
+FASE 5 | SNIPE-IT: PROVISION Y PRIMERA SYNC
+================================================================================
+
+5.1 Token API
+  HACER (Snipe-IT como admin -> Settings -> API Tokens -> Generate Token):
+    Copiar el token (solo se muestra una vez) -> SNIPEIT_TOKEN.
+    Probar: curl -H "Authorization: Bearer <TOKEN>" <SNIPE>/api/v1/...
+
+  ESPERADO: [OK] 200.
+
+  NOTA: Guardar llaves Passport: ./snipe-data/snipeit/keys es critico
+  en backup (si se pierde, todos los tokens mueren con 500).
+
+5.2 Seeders base
+  HACER (idempotentes; 422 = ya existe, seguir):
+    $ export SNIPE_URL="http://localhost:8080"
+    $ export API_TOKEN="<TOKEN>"
+    # o: export API_TOKEN=$(grep SNIPEIT_TOKEN envs/n8n.env | cut -d= -f2-)
+    $ ./scripts/snipe-it_categories.sh
+    $ ./scripts/snipe-it_manufacturer.sh
+    $ ./scripts/snipe-it_status_labels.sh
+
+  OBLIGATORIO antes del primer ingest:
+    $ ./scripts/snipe-it_custom_fields.sh
+
+  Este script crea el custom field internal_code + fieldset
+  "Activos Tryton" id 2; el ingest falla a proposito si falta, con
+  mensaje accionable.
+
+5.3 Primera corrida (barrido completo)
+  HACER:
+    Ejecutar el orquestador manual. Tarda horas en miles de activos por
+    el cap Snipe (~120/min): es normal.
+
+  ESPERADO: [OK] Run summary en tryton_snipe_run_summary con
+  total_tryton>0 y api_errors=0; integration_sync_log sin errores.
+
+  SI FALLA: api_errors>0 -> la ejecucion queda en error a proposito;
+  ver ANEXO A (casos 2026-09-01: faltaba custom field).
+
+5.4 Corridas siguientes (incrementales)
+  HACER:
+    Programar el orquestador a diario de noche.
+
+  ESPERADO: [OK] Segundos si no hay cambios; total_tryton=0.
+
+  Full semanal: TRUNCATE tryton_snipe_run_summary (devuelve since NULL)
+  y ejecutar; recalcula deleted_in_tryton.
+
+5.5 Titulares
+  El flujo users asigna checkouts por email exacto (LOWER). Full solo
+  con mapa vacio o sin watermark; si el mapa queda en 0 tras timeouts,
+  aplicar backfill SQL documentado en .ai/specs/tryton-activos.md antes
+  de repetir barridos.
+
+================================================================================
+FASE 6 | ZAMMAD: OBJETOS, WEBHOOK Y REINTENTO
+================================================================================
+
+Detalle: docs/05. Usuarios de servicio (no admins personales):
+
+6.1 Tokens de servicio
+  HACER:
+    svc-n8n (rol Agente, RW en grupos) -> Token Access nivel Agent ->
+    ZAMMAD_TOKEN (runtime del webhook).
+    svc-zammad-prov (rol Administrar) -> token Admin ->
+    ZAMMAD_TOKEN_PROV (solo paso 6.2; luego desactivar/archivar).
+
+6.2 Objetos del ticket
+  HACER (una vez por instancia):
+    $ ./scripts/zammad-ticket-objects.sh --check   # verifica
+    $ ./scripts/zammad-ticket-objects.sh           # crea
+
+  Esto crea: snipe_asset_count (integer), snipe_asset_tags y
+  snipe_asset_summary (textarea) via Object Manager + migraciones.
+
+  ESPERADO: [OK] --check confirma los 3.
+
+  OBLIGATORIO despues: reiniciar zammad-railsserver, zammad-scheduler
+  y zammad-websocket.
+
+6.3 Importar y activar el workflow
+  HACER:
+    Importar flows/zammad/Zammad enrich ticket assets.json, asignar
+    credencial (d) de FASE 3.3, remapear con el script (el remap cubre
+    zammad_header) y activar.
+
+6.4 Trigger y macro de reintento
+  HACER:
+    Trigger en Zammad: webhook ticket-created (el PUT posterior NO
+    re-dispara; anti-loop por diseno).
+    Macro del tecnico "Reintentar activos Snipe-IT": pone tag
+    snipe_enrichment_retry + nota interna; el Trigger update lo
+    reprocesa y borra el tag antes del PUT (si el PUT falla, el tag
+    se preserva para reintentar).
+
+6.5 Formato vigente
+  snipe_asset_summary en 4 lineas por activo SIN cabecera:
+    NN categoria (modelo) / tag / estado / S/N serial
+  La nota interna usa tabla ASCII ACTIVOS SNIPE-IT (N).
+
+6.6 Probar
+  HACER:
+    Crear ticket de prueba via API con email de usuario que tenga
+    activos.
+
+  ESPERADO: [OK] Customs + nota en el ticket y fila ok en
+  integration_sync_log (entity=ticket). Ramas de error: nota
+  "Activos Snipe-IT (error)" + tag re-marcado visibles al tecnico.
+
+================================================================================
+FASE 7 | ACEPTACION END-TO-END
+================================================================================
+
+7.1 Tryton login manual -> authorization [OK]
+7.2 tryton-listar-activos.sh: totales general/informatica coherentes
+    con el ERP; muestra de 5 con titular legible [OK]
+7.3 Orquestador full en ventana de mantenimiento -> run_summary con
+    total_tryton>0, api_errors=0 [OK]
+7.4 Orquestador incremental sin cambios -> segundos, total_tryton=0,
+    catalogos saltados por Has assets? [OK]
+7.5 Ticket de prueba -> enriquecido con customs+nota; reintento por
+    macro funciona; auditoria integration_sync_log 200 sin errores [OK]
+7.6 Sin loops: crear/actualizar ticket no dispara ejecuciones infinitas
+    (revisar ejecuciones del workflow Zammad) [OK]
+
+================================================================================
+ANEXO A | TROUBLESHOOTING
+================================================================================
+
+A.1 401 Snipe-IT masivo
+    Causa: token viejo en credencial o llaves Passport perdidas
+    (500 Invalid key supplied).
+    Fix: regenerar token en Snipe-IT, actualizar credencial Bearer en
+    n8n, recrear n8n. Backup de keys.
+
+A.2 429 Tryton / bloqueo largo
+    Causa: ritmo excesivo.
+    Fix: bajar a 1 req/3s, reintentos 3x3s ya configurados; cada fallo
+    resetea el contador: esperar >15 min antes de reintentar en prod.
+
+A.3 429 Snipe-IT (Try spacing...)
+    Causa: batching insuficiente.
+    Fix: respetar batching 1/1200ms (users 1/600ms) + retry 4x3s;
+    no paralelizar de mas.
+
+A.4 ECONNREFUSED a Snipe/Zammad desde n8n
+    Causa: usaste localhost en vez de nombre interno.
+    Fix: usar snipe-it:80, zammad-nginx:8080.
+
+A.5 TRYTON_HOST vs TRYTON_URL
+    Causa: mezcla de variables.
+    Fix: usar TRYTON_URL (users acepta legacy TRYTON_HOST por
+    compatibilidad). No mezclar.
+
+A.6 Host incorrecto tras proxy
+    Causa: TRYTON_HTTP_HOST sin definir o incorrecto.
+    Fix: fijar TRYTON_HTTP_HOST exacto.
+
+A.7 Task timeout 300s en Users Ready
+    Causa: timeout insuficiente para el fan-out.
+    Fix: subir N8N_RUNNERS_TASK_TIMEOUT a 3600 y executionTimeout del
+    flujo users a 7200; recrear n8n.
+
+A.8 UI congelada / execution_data gigante
+    Causa: executions pesadas sin podar.
+    Fix: pruning activo (FASE 3.1) + podar filas >5MB + VACUUM en BD n8n.
+
+A.9 Workflow does not exist tras push
+    Causa: workflowIds de otro ambiente.
+    Fix: remapear con --to <ENV> correcto y re-publicar.
+
+A.10 Merge reintroduce envs/*.env con secretos
+    Causa: merge de rama con .env trackeados.
+    Fix: purgar con filter-repo, rotar secretos, re-clonar; solo
+    .example en git.
+
+A.11 Credencial Zammad invalida en rama Remove Retry Tag
+    Causa: token incorrecto o expirado.
+    Fix: el tag persiste en el ticket (disenado asi) + Log Remove
+    Error; corregir credencial y reintentar por macro.
+
+A.12 Token visible en logs
+    Causa: Log Error serializa el error crudo con headers.
+    Fix: Log Error solo guarda message/code/status; redactar fila
+    afectada por SQL.
+
+================================================================================
+ANEXO B | ROLLBACK Y MANTENIMIENTO
+================================================================================
+
+B.1 Reset de sync (LAB ONLY)
+  Borra assets/modelos/categorias/status creados y trunca
+  mapas+staging+logs; preserva usuarios, categoria 1 y status 1-3;
+  muestra plan antes de confirmar.
+
+  HACER:
+    $ ./scripts/reset-sync.sh -y [--verbose]
+
+  Variables SNIPE_DB_CONT/N8N_DB_CONT si la autodeteccion falla.
+
+B.2 Forzar full
+  Assets: TRUNCATE tryton_snipe_run_summary en BD n8n.
+  Users: vaciar snipe_titular_map.
+
+B.3 Snapshots
+  Si se edita en la UI de n8n, re-exportar el JSON al repo en el mismo
+  changeset que el doc afectado (regla del repo).
+
+B.4 Backups minimos
+  BDs (postgres/mariadb), snipe-data/snipeit/keys, zammad-storage,
+  /tmp/n8n-push constantemente tras cada push.
+
+B.5 Versionar
+  Fijar tags de imagen en produccion (no latest) y documentar cada fix
+  con fecha causa->correccion en spec y docs/04.
+
+================================================================================
+ANEXO C | MATRIZ DE VARIABLES POR AMBIENTE
+================================================================================
+
+Rellenar una columna con los valores de tu instalacion.
+
+  Variable              | Ejemplo lab
+  ----------------------+----------------------------------------------
+  TRYTON_URL            | http://192.168.56.102:8000
+  TRYTON_DB             | dbegoblocal
+  TRYTON_USER           | svc_n8n
+  TRYTON_PASS           | (secreto, solo .env local)
+  TRYTON_HTTP_HOST      | (definir en instalaciones nuevas)
+  TRYTON_DB_HOST/PORT   | <host ERP>:5432
+  TRYTON_DB_NAME/USER   | <db>/<rol RO>
+  SNIPE_HOST            | http://snipe-it:80
+  SNIPEIT_TOKEN         | (secreto)
+  ZAMMAD_HOST           | http://zammad-nginx:8080
+  ZAMMAD_TOKEN          | (secreto Agent)
+  ZAMMAD_TOKEN_PROV     | (secreto Admin temporal, luego revocar)
+  MAIL_FROM/TO/TOKEN    | (segun ambiente)
+  N8N_ENCRYPTION_KEY    | (hex, antes del arranque)
+  IDS_TIPOS_IT Tryton   | [6,39,40,48,61,92] (referencia)
+  Mapas n8n             | n8n-creds.<ENV>.json + n8n-workflows.<ENV>.json
+
+================================================================================
+FIN DEL INSTRUCTIVO
+Si algun [OK] no se cumple, no avanzar de fase.
+================================================================================
