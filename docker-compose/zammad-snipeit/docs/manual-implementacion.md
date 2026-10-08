@@ -479,12 +479,13 @@ N8N_ENCRYPTION_KEY=<valor-generado>
 |-------|-------|
 | Usuario | `svc_n8n` |
 | Grupo | `integracion_n8n` |
-| Permisos | Solo lectura (activos, empleados, terceros) |
+| Permisos JSON-RPC | Solo lectura (R) sobre `asset` (modelo real del sync; resto solo si se amplia) + rol PG de solo lectura al ERP para titulares (ver `docs/01` §1.2b) |
 | Autenticación | Sesión JSON-RPC (`Authorization: Session <base64(user:uid:session)>`) |
 
 Procedimiento de creación (detalle completo en `docs/01-tryton-usuario-permisos.md`):
 
-1. En Tryton: **Administración → Usuarios → Grupos** → crear grupo `integracion_n8n` con permisos **solo lectura (R)** sobre: `asset`, `asset.category`, `asset.depreciation.line`, `company.employee`, `company.department`, `party.party`, `party.address`, `party.contact_mechanism`.
+1. En Tryton: **Administración → Usuarios → Grupos** → crear grupo `integracion_n8n` con permiso **solo lectura (R)** sobre `asset` (el sync usa `model.asset.search_read` / `model.asset.fields_get`, NO `account.asset`; opcionales: `account.asset`, `company.employee`, `company.department`, `party.party`, `party.address`, `party.contact_mechanism`).
+2. **Administración → Usuarios → Usuarios** → crear usuario `svc_n8n`, asignar al grupo `integracion_n8n` y definir su contraseña. Los empleados del flujo titular-activo se leen por PG directo con rol de lectura (ver `docs/01` §1.2b), no por `company.employee` vía API.
 2. **Administración → Usuarios → Usuarios** → crear usuario `svc_n8n`, asignar al grupo `integracion_n8n` y definir su contraseña.
 3. La autenticación es **por sesión** (el endpoint JSON-RPC de Tryton no acepta bearer tokens): login con `common.db.login`, luego cada request autenticado lleva el header de sesión. Protocolo completo en `docs/02-tryton-protocolo-jsonrpc.md`.
 
@@ -598,7 +599,7 @@ Para restaurar el stack completo: detener servicios (`docker compose stop`), res
 
 El stack incluye una integración documentada y operativa entre el ERP **Tryton** y **Snipe-IT** vía **n8n**, que extrae los activos de informática del ERP y los sincroniza en Snipe-IT.
 
-- **Workflows n8n:** `flows/` contiene los 5 workflows (`Tryton login` en `flows/tryton/`, `Tryton sync categories`, `Tryton sync models`, `Tryton sync statuses`, `Tryton sync assets`) — importables en n8n (Workflows → Import).
+- **Workflows n8n:** `flows/` contiene 8 workflows (`Tryton login` en `flows/tryton/`, 5 de negocio + orquestador en `flows/flujos-dev/` con nombres `Tryton sync snipe-IT ...`, y `Zammad enrich ticket assets` en `flows/zammad/`) — importables en n8n (Workflows → Import); en instalaciones nuevas seguir `docs/00-instructivo-implementacion.txt` (mapas `envs/n8n-{creds,workflows}.<env>.json` + `scripts/n8n-remap.sh --to <env>`).
 - **Protocolo JSON-RPC de Tryton:** autenticación por sesión (`Authorization: Session <base64(user:uid:session)>`), método `model.asset.search_read`, ~19,339 activos (~9,565 de informática). Detalle en `docs/02-tryton-protocolo-jsonrpc.md`.
 - **Usuario/permisos:** `svc_n8n` (grupo `integracion_n8n`, solo lectura). Detalle en `docs/01-tryton-usuario-permisos.md`.
 - **Specs:** `.ai/specs/tryton-activos.md` (arquitectura, contratos de los 5 workflows, tablas de mapeo, errores conocidos).

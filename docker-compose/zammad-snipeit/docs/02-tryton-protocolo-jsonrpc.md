@@ -9,12 +9,19 @@ Documentar el protocolo de comunicación con la API de Tryton para construir int
 ## 2.1 Endpoint
 
 ```
-POST http://<tryton_host>:8000/<database>/
+POST {{$env.TRYTON_URL}}/{{$env.TRYTON_DB}}/
 ```
 
-| Header | Valor |
-|--------|-------|
-| `Content-Type` | `application/json` |
+| Env | Lab | Prod |
+|-----|-----|------|
+| `TRYTON_URL` | `http://192.168.56.102:8000` | `https://financieroprueba.guayas.gob.ec` |
+| `TRYTON_DB` | `dbegoblocal` | `dbegob2bak` |
+
+| Header | Valor | Nota |
+|--------|-------|------|
+| `Content-Type` | `application/json` | Obligatorio |
+| `Host` | `{{ $env.TRYTON_HTTP_HOST }}` (solo si el Tryton lo exige; ej. proxy con SNI) | Los 5 nodos Tryton usan `={{ $env.TRYTON_HTTP_HOST \|\| "financieroprueba.guayas.gob.ec" }}` (fallback legacy; ver `flows/tryton/Tryton login.json`). Sin la variable solo aplica al prod historico; en instalaciones nuevas definir `TRYTON_HTTP_HOST` (ver `envs/n8n.env.example` y `docs/00-instructivo-implementacion.txt`) |
+| `Authorization` | `Session <base64(user:uid:session)>` | Solo requests autenticados (ver §2.2) |
 
 > **Importante**: Usar `application/json`, NO `application/json-rpc`.
 
@@ -52,9 +59,10 @@ Authorization: Session <base64(user:uid:session)>
 
 **Ejemplo:**
 ```
-user=svc_n8n, uid=2160, session=81fcb05e...
-base64("svc_n8n:2160:81fcb05e...") → Authorization header
+user=svc_n8n, uid=<uid>, session=81fcb05e...
+base64("svc_n8n:<uid>:81fcb05e...") → Authorization header
 ```
+> El UID es dinámico (ejemplo lab: `2160`). Se obtiene del login y se cachea en `staticData.tryton` (ver `docs/03-integracion-n8n-tryton.md` §3.2).
 
 ---
 
@@ -88,19 +96,52 @@ base64("svc_n8n:2160:81fcb05e...") → Authorization header
 | 4 | Array | Campos a retornar |
 | 5 | Object | Contexto (idioma, moneda, etc.) |
 
-**Ejemplo — Obtener 5 activos:**
+**Ejemplo — Obtener 5 activos de informática:**
 ```json
 {
   "id": 0,
   "method": "model.asset.search_read",
   "params": [
-    [],
+    [[ "asset_type_new", "in", [6, 39, 40, 48, 61, 92] ]],
     0, 5, null,
-    ["id", "code", "name", "asset_state", "actual_value"],
+    ["id", "code", "name", "asset_state", "asset_type_new.rec_name", "actual_value", "category.rec_name", "current_owner.rec_name"],
     {}
   ]
 }
 ```
+
+### Filtro incremental (orquestador)
+
+Desde 2026-09-06 el orquestador es incremental: `Get last sync` lee `MAX(finished_at) - 2h` de `tryton_snipe_run_summary` y filtra por watermark (`since=NULL` = full):
+
+```json
+{
+  "id": 0,
+  "method": "model.asset.search_read",
+  "params": [
+    [
+      ["asset_type_new", "in", [6, 39, 40, 48, 61, 92]],
+      ["OR", ["write_date", ">=", "2026-09-09 00:00:00"], ["create_date", ">=", "2026-09-09 00:00:00"]]
+    ],
+    0, null, null,
+    ["id", "code", "internal_code", "name", "asset_state", "asset_type_new.rec_name", "actual_value", "category.rec_name", "company.rec_name", "current_owner.rec_name", "asset_model.rec_name"],
+    {}
+  ]
+}
+```
+
+El flujo de titulares añade además `["current_owner", "!=", null]`. Ver `manual-implementacion.md` §9.3 y `.ai/specs/tryton-activos.md`.
+
+### Catálogo de estados (fields_get)
+
+```json
+{
+  "id": 0,
+  "method": "model.asset.fields_get",
+  "params": [["asset_state"], {}]
+}
+```
+Usado por `Tryton sync snipe-IT status` para resolver el catálogo de `asset_state`.
 
 ### Lectura de registro único (read)
 
@@ -186,14 +227,16 @@ Para obtener el nombre de una relación, usar `<campo>.rec_name`:
 
 ---
 
-## 2.6 Rate limit
+## 2.6 Rate limit y batching
 
 El servidor de producción (`financieroprueba.guayas.gob.ec`) tiene un rate limit agresivo:
 - No hay headers `Retry-After` o `X-RateLimit-Reset`
 - El bloqueo dura largo tiempo (>15 min)
 - Cada request fallido resetea el contador
 
-**Recomendación**: Máximo 1 request cada 3 segundos.
+**Recomendación Tryton**: Máximo 1 request cada 3 segundos (`retryOnFail 3×3s` en `Leer activos`).
+
+**Lado Snipe-IT** (techo 120/min): los sub-workflows usan `batching batchSize:1/batchInterval:1200ms` (orquestador full ~50/min) y `retryOnFail 4×3s`. El flujo users corre a `1/600ms` (100/min). Detalle en `.ai/specs/tryton-activos.md` y `docs/04-workflows-sincronizacion.md`.
 
 ---
 

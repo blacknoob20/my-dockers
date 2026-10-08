@@ -2,7 +2,9 @@
 
 ## Objetivo
 
-Crear un usuario de servicio en Tryton con permisos de solo lectura para extraer datos de activos, empleados y terceros vía la API JSON-RPC.
+Crear un usuario de servicio en Tryton con permisos de solo lectura para extraer datos de activos vía la API JSON-RPC, más un acceso de solo lectura a la BD del ERP (PostgreSQL) para empleados activos del flujo titular-activo.
+
+> Fuente canónica: `.ai/specs/tryton-activos.md` + snapshots en `flows/`. Script de referencia: `scripts/tryton-listar-activos.sh`. Variables: `envs/n8n.env.example` (`TRYTON_URL`, `TRYTON_DB`, `TRYTON_USER`, `TRYTON_PASS`, `TRYTON_DB_*`).
 
 ---
 
@@ -24,30 +26,33 @@ Crear un usuario de servicio en Tryton con permisos de solo lectura para extraer
 
 En la pestaña **Accesos** del grupo, agregar permisos **solo de lectura** para los siguientes modelos:
 
-### Modelos de Activos
+### Modelo requerido (flujos vigentes)
 
 | Modelo Tryton | Descripción | R | W | C | D |
 |---------------|-------------|---|---|---|---|
-| `account.asset` | Activos (depreciación contable) | ✔ | ❌ | ❌ | ❌ |
-| `asset.category` | Categorías de activos | ✔ | ❌ | ❌ | ❌ |
-| `asset.depreciation.line` | Líneas de depreciación | ✔ | ❌ | ❌ | ❌ |
+| `asset` | Activos — modelo real usado por `model.asset.search_read` / `model.asset.fields_get` (NO `account.asset`) | ✔ | ❌ | ❌ | ❌ |
 
-### Modelos de Empleados
+El sync filtra `asset_type_new in [6, 39, 40, 48, 61, 92]` (~9,565 activos de informática de ~19,339 totales) y lee `id`, `code`, `internal_code`, `name`, `asset_state`, `asset_type_new.rec_name`, `actual_value`, `category.rec_name`, `company.rec_name`, `current_owner.rec_name`, `asset_model.rec_name`, más `write_date` / `create_date` para el incremental. Ver `scripts/tryton-listar-activos.sh` y `docs/02-tryton-protocolo-jsonrpc.md`.
+
+### Modelos opcionales (solo si se amplía la integración)
 
 | Modelo Tryton | Descripción | R | W | C | D |
 |---------------|-------------|---|---|---|---|
-| `company.employee` | Empleados | ✔ | ❌ | ❌ | ❌ |
+| `account.asset` | Activos con depreciación contable (alternativo, hoy no usado por el sync) | ✔ | ❌ | ❌ | ❌ |
+| `company.employee` | Empleados (hoy se leen por PG directo, ver §1.2b) | ✔ | ❌ | ❌ | ❌ |
 | `company.department` | Departamentos | ✔ | ❌ | ❌ | ❌ |
-
-### Modelos de Terceros (Parties)
-
-| Modelo Tryton | Descripción | R | W | C | D |
-|---------------|-------------|---|---|---|---|
 | `party.party` | Personas / Empresas | ✔ | ❌ | ❌ | ❌ |
 | `party.address` | Direcciones | ✔ | ❌ | ❌ | ❌ |
 | `party.contact_mechanism` | Teléfonos, correos, etc. | ✔ | ❌ | ❌ | ❌ |
 
 > **Nota**: Los permisos en Tryton se asignan **por grupo**. El usuario solo necesita pertenecer al grupo correcto.
+
+### 1.2b Acceso PG de solo lectura al ERP (flujo titular-activo)
+
+El sub-workflow `Tryton sync snipe-IT users assets` NO usa `company.employee` por JSON-RPC: consulta empleados ACTIVOS con contrato vigente directo en PostgreSQL del ERP (`res_user.login` → `login@guayas.gob.ec`, `login LIKE '%.%'`, contrato más reciente por `DISTINCT ON`).
+
+- Crear rol PG de solo lectura sobre la BD del ERP y configurarlo en `envs/n8n.env.example` (`TRYTON_DB_HOST`, `TRYTON_DB_PORT`, `TRYTON_DB_NAME`, `TRYTON_DB_USER`, `TRYTON_DB_PASSWORD`).
+- En n8n corresponde a la credencial `ERP dbegob2bak (lectura)` (distinta de `Postgres account` de la BD `n8n`). Detalle del flujo en `.ai/specs/tryton-activos.md` § titular-activo y `docs/04-workflows-sincronizacion.md` §4.6.
 
 ---
 
@@ -85,9 +90,10 @@ curl -X POST "http://<tryton_host>:8000/<database>/" \
 ```json
 {
   "id": 0,
-  "result": [2160, "<session_token>"]
+  "result": ["<uid>", "<session_token>"]
 }
 ```
+> Ejemplo: `uid 2160` en lab. El UID es dinámico por ambiente: úsalo de la respuesta del login, no lo hardcodees.
 
 ### Prueba de lectura de activos
 ```bash
@@ -99,7 +105,7 @@ curl -X POST "http://<tryton_host>:8000/<database>/" \
   -d '{
     "id": 0,
     "method": "model.asset.search_read",
-    "params": [[], 0, 3, null, ["id", "code", "name"], {}]
+    "params": [[["asset_type_new", "in", [6, 39, 40, 48, 61, 92]]], 0, 3, null, ["id", "code", "name", "asset_state", "asset_type_new.rec_name", "category.rec_name", "current_owner.rec_name"], {}]
   }'
 ```
 
@@ -107,28 +113,34 @@ curl -X POST "http://<tryton_host>:8000/<database>/" \
 
 ## 1.5 Resumen de credenciales
 
-| Campo | Valor |
-|-------|-------|
-| URL Tryton | `http://192.168.56.102:8000` |
-| Base de datos | `dbegoblocal` |
-| Usuario | `svc_n8n` |
-| Contraseña | `your_tryton_password_here` (ver `envs/n8n.env.example`) |
-| Grupo | `integracion_n8n` |
-| UID | `2160` |
+| Campo | Lab | Prod |
+|-------|-----|------|
+| URL Tryton (`TRYTON_URL`) | `http://192.168.56.102:8000` | `https://financieroprueba.guayas.gob.ec` |
+| Base de datos (`TRYTON_DB`) | `dbegoblocal` | `dbegob2bak` |
+| Usuario (`TRYTON_USER`) | `svc_n8n` | `svc_n8n` |
+| Contraseña (`TRYTON_PASS`) | (secreto, ver `envs/n8n.env`) | (secreto, ver `envs/n8n.env`) |
+| Grupo | `integracion_n8n` | `integracion_n8n` |
+| UID | (ejemplo lab: `2160`, dinámico por login) | (dinámico por login) |
+
+> Los secretos reales viven en `envs/n8n.env` local (ignorado por git). El repo solo trackea `envs/n8n.env.example`. Ver `docs/manual-implementacion.md` §8.3.
 
 ---
 
 ## 1.6 Modelos disponibles en el servidor
 
 ### Modelo principal de activos
-- **`asset`** — Modelo principal con ~19,339 registros
+- **`asset`** — Modelo principal con ~19,339 registros (~9,565 de informática con `asset_type_new in [6, 39, 40, 48, 61, 92]`)
   - `code` — Código patrimonial (ej: `1410105-000001`)
+  - `internal_code` — Código interno
   - `name` — Nombre/descripción
-  - `asset_state` — Estado: `good`, `regular`, `bad`, `baja`, `repair`, `disuse`, `seized`
-  - `actual_value` — Valor actual
+  - `asset_state` — Estado: `good`, `regular`, `bad`, `baja`, `repair`, `disuse`, `seized` (catálogo vía `model.asset.fields_get`)
+  - `asset_type_new` / `asset_type_new.rec_name` — Tipo de activo (filtro de informática)
+  - `asset_model.rec_name` — Modelo del activo
+  - `actual_value` — Valor actual (`{"__class__": "Decimal", "decimal": "..."}`)
   - `category.rec_name` — Categoría
   - `company.rec_name` — Institución
-  - `current_owner.rec_name` — Titular actual
+  - `current_owner.rec_name` — Titular actual (`null` si sin asignar; el flujo users filtra `current_owner != null`)
+  - `write_date` / `create_date` — Watermark del incremental (`OR(...) >= since`, ver `docs/02` §2.3 y `manual-implementacion.md` §9.3)
 
 ### Modelo de depreciación (alternativo)
-- **`account.asset`** — Activos con información contable de depreciación
+- **`account.asset`** — Activos con información contable de depreciación (no usado por el sync vigente)
