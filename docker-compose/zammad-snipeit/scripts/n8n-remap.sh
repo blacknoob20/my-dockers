@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# n8n-remap.sh — remapea IDs de credenciales en snapshots de n8n (casa <-> trabajo)
-# y opcionalmente los publica (push) en el n8n vivo por DB directa.
+# n8n-remap.sh — remapea IDs de credenciales en snapshots de n8n a cualquier
+# ambiente (--to <env>) y opcionalmente los publica (push) en el n8n vivo
+# por DB directa. Compatible con los ambientes historicos casa/trabajo.
 #
 # Compatible con bash 3.2 (macOS de fabrica) y Linux. Solo usa: bash, jq,
 # grep, mktemp, diff, uname, docker (+ uuidgen o python3 solo en modo push).
@@ -16,23 +17,30 @@
 #
 # Mapas (solo IDs, seguros para git): envs/n8n-creds.example.json
 #                                     envs/n8n-workflows.example.json (plantillas).
-#   Los reales envs/n8n-{creds,workflows}.{casa,trabajo}.json están ignorados
-#   por git (cada máquina guarda los suyos).
+#   Los reales envs/n8n-creds.<env>.json y envs/n8n-workflows.<env>.json estan
+#   ignorados por git (cada instalacion guarda los suyos; ver instructivo
+#   docs/00-instructivo-implementacion.txt para crearlos desde cero).
+#   Los historicos casa/trabajo siguen funcionando como <env> cualquiera.
 
 set -u
 
-VERSION="1.3.1"
+VERSION="1.4.0"
 
 print_usage() {
   cat <<USAGE
-Uso remap: $(basename "$0") --to {casa|trabajo} [opciones] <flujo.json> [...]
-Uso push:  $(basename "$0") push --to {casa|trabajo} [opciones] <flujo.json> [...]
+Uso remap: $(basename "$0") --to <env> [opciones] <flujo.json> [...]
+Uso push:  $(basename "$0") push --to <env> [opciones] <flujo.json> [...]
 
 Remapea los IDs de credenciales y workflowIds del orquestador al ambiente destino.
 En modo push ademas publica el resultado en el n8n vivo (DB directa).
 
+El ambiente <env> es un nombre libre (letras, numeros, _, ., -) con sus mapas
+  envs/n8n-creds.<env>.json y envs/n8n-workflows.<env>.json
+creados desde los .example con los IDs vivos de tu n8n. Los historicos
+casa/trabajo siguen funcionando igual.
+
 Opciones remap:
-  --to ENV        Ambiente destino: casa | trabajo (obligatorio).
+  --to ENV        Ambiente destino (obligatorio). Ej: --to casa, --to mi-sede.
   --out-dir DIR   Directorio de salida (default: /tmp/n8n-remap/ENV).
   --dry-run       No escribe; muestra conteo por archivo.
   --install       Si falta jq e intenta instalarlo: solo en macOS con
@@ -49,15 +57,19 @@ Opciones push (suman a --to y --dry-run):
 
 Ejemplos:
   $(basename "$0") --to trabajo "flows/flujos-dev/Tryton sync snipe-IT status.json"
+  $(basename "$0") --to mi-sede "flows/flujos-dev/Tryton sync snipe-IT status.json"
   $(basename "$0") push --to trabajo --dry-run flows/flujos-dev/"Tryton sync snipe-IT status.json"
   $(basename "$0") push --to trabajo --restart flows/flujos-dev/*.json
 
-Reglas de mapeo (solo IDs):
+Reglas de mapeo (solo IDs; los snapshots del repo traen IDs de origen):
   postgres (todos los nodos)  -> pg_n8n del destino,
     salvo "Query Active Employees" -> pg_tryton del destino.
+    Los IDs pg_tryton conocidos (union de todos los n8n-creds.*.json
+    locales) tambien van a pg_tryton; cualquier otro postgres cae a pg_n8n.
   httpBearerAuth              -> bearer_snipe del destino.
   httpHeaderAuth              -> zammad_header del destino (solo si el mapa
     destino lo define; si no, se deja intacto con aviso y no falla).
+    En estos snapshots solo Zammad usa httpHeaderAuth.
   workflowId (6 Execute del orquestador, por nombre de nodo)
                               -> id del sub-workflow destino
     (ver NODOS_WF abajo); actualiza value, cachedResultUrl y
@@ -138,10 +150,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$TO" ] || { echo "n8n-remap: falta --to {casa|trabajo}" >&2; print_usage >&2; exit 2; }
+[ -n "$TO" ] || { echo "n8n-remap: falta --to <env>" >&2; print_usage >&2; exit 2; }
 case "$TO" in
-  casa|trabajo) ;;
-  *) fail "--to debe ser casa o trabajo (fue: $TO)" 2 ;;
+  *[!A-Za-z0-9_.-]*|'') fail "--to invalido (usa letras, numeros, _, . o -): $TO" 2 ;;
 esac
 [ $# -ge 1 ] || { echo "n8n-remap: indica al menos un archivo .json" >&2; print_usage >&2; exit 2; }
 
@@ -175,47 +186,51 @@ if ! command -v jq >/dev/null 2>&1; then
   fi
 fi
 
-# ---------- mapas ----------
+# ---------- mapas (genericos por ambiente) ----------
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 STACK_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENVS_DIR="$STACK_DIR/envs"
-CASA_CREDS="$ENVS_DIR/n8n-creds.casa.json"
-TRABAJO_CREDS="$ENVS_DIR/n8n-creds.trabajo.json"
-CASA_WF="$ENVS_DIR/n8n-workflows.casa.json"
-TRABAJO_WF="$ENVS_DIR/n8n-workflows.trabajo.json"
+TGT_CREDS="$ENVS_DIR/n8n-creds.$TO.json"
+TGT_WF="$ENVS_DIR/n8n-workflows.$TO.json"
 
-[ -f "$CASA_CREDS" ] || fail "no existe $CASA_CREDS"
-[ -f "$TRABAJO_CREDS" ] || fail "no existe $TRABAJO_CREDS"
+[ -f "$TGT_CREDS" ] || fail "no existe $TGT_CREDS (crealo desde envs/n8n-creds.example.json con los IDs vivos de tu n8n; ver docs/00-instructivo-implementacion.txt)"
+jq -e '.pg_n8n.id and .pg_tryton.id and .bearer_snipe.id' "$TGT_CREDS" >/dev/null 2>&1 \
+  || fail "mapa invalido (faltan roles pg_n8n/pg_tryton/bearer_snipe): $TGT_CREDS"
 
-for m in "$CASA_CREDS" "$TRABAJO_CREDS"; do
-  jq -e '.pg_n8n.id and .pg_tryton.id and .bearer_snipe.id' "$m" >/dev/null 2>&1 \
-    || fail "mapa invalido (faltan roles pg_n8n/pg_tryton/bearer_snipe): $m"
+# IDs pg_tryton conocidos = union de todos los n8n-creds.*.json locales
+# (casa, trabajo u otros; se omiten plantillas .example con EJEMPLO_*).
+# Sirven para clasificar nodos postgres de snapshots de otro origen.
+KNOWN_TRYTON_IDS=""
+for _m in "$ENVS_DIR"/n8n-creds.*.json; do
+  [ -f "$_m" ] || continue
+  case "$_m" in *.example.json) continue ;; esac
+  _id="$(jq -r '.pg_tryton.id // empty' "$_m" 2>/dev/null)"
+  [ -n "$_id" ] || continue
+  case " $KNOWN_TRYTON_IDS " in *" $_id "*) ;; *) KNOWN_TRYTON_IDS="$KNOWN_TRYTON_IDS $_id" ;; esac
 done
-
-if [ "$TO" = "casa" ]; then
-  TGT_CREDS="$CASA_CREDS"
-  TGT_WF="$CASA_WF"
-else
-  TGT_CREDS="$TRABAJO_CREDS"
-  TGT_WF="$TRABAJO_WF"
-fi
-
-CASA_PG="$(jq -r '.pg_n8n.id' "$CASA_CREDS")"
-CASA_TRYTON="$(jq -r '.pg_tryton.id' "$CASA_CREDS")"
-TRABAJO_PG="$(jq -r '.pg_n8n.id' "$TRABAJO_CREDS")"
-TRABAJO_TRYTON="$(jq -r '.pg_tryton.id' "$TRABAJO_CREDS")"
+KNOWN_TRYTON_IDS="$(printf '%s' "$KNOWN_TRYTON_IDS" | sed 's/^ //')"
 TGT_PG_ID="$(jq -r '.pg_n8n.id' "$TGT_CREDS")"
 TGT_PG_NAME="$(jq -r '.pg_n8n.name' "$TGT_CREDS")"
 TGT_TRYTON_ID="$(jq -r '.pg_tryton.id' "$TGT_CREDS")"
 TGT_TRYTON_NAME="$(jq -r '.pg_tryton.name' "$TGT_CREDS")"
 TGT_BEARER_ID="$(jq -r '.bearer_snipe.id' "$TGT_CREDS")"
 TGT_BEARER_NAME="$(jq -r '.bearer_snipe.name' "$TGT_CREDS")"
-# zammad_header es OPCIONAL (v1.3.0): los mapas viejos no lo tienen y el
+# zammad_header es OPCIONAL: los mapas viejos no lo tienen y el
 # resto de flujos no debe romperse. Vacio => httpHeaderAuth se deja intacto.
 TGT_HEADER_ID="$(jq -r '.zammad_header.id // empty' "$TGT_CREDS")"
 TGT_HEADER_NAME="$(jq -r '.zammad_header.name // empty' "$TGT_CREDS")"
-CASA_HEADER="$(jq -r '.zammad_header.id // empty' "$CASA_CREDS")"
-TRABAJO_HEADER="$(jq -r '.zammad_header.id // empty' "$TRABAJO_CREDS")"
+# IDs de header conocidos (otros ambientes + sentinela de snapshots nuevos
+# sin credencial creada aun). Solo se usan para mensajes; el remapeo lleva
+# cualquier httpHeaderAuth al zammad_header destino cuando existe.
+KNOWN_HEADER_IDS=""
+for _m in "$ENVS_DIR"/n8n-creds.*.json; do
+  [ -f "$_m" ] || continue
+  case "$_m" in *.example.json) continue ;; esac
+  _id="$(jq -r '.zammad_header.id // empty' "$_m" 2>/dev/null)"
+  [ -n "$_id" ] || continue
+  case " $KNOWN_HEADER_IDS " in *" $_id "*) ;; *) KNOWN_HEADER_IDS="$KNOWN_HEADER_IDS $_id" ;; esac
+done
+KNOWN_HEADER_IDS="$(printf '%s' "$KNOWN_HEADER_IDS" | sed 's/^ //')"
 # Sentinela que traen los snapshots nuevos antes de crear la credencial
 # Header Auth en cada n8n (ver docs/05-integracion-zammad-snipeit.md).
 SENTINEL_HEADER="ZAMMAD_HEADER_PENDIENTE"
@@ -239,25 +254,18 @@ TGT_WF_USERS_NAME="$(jq -r '.users.name' "$TGT_WF")"
 
 # Reescribe credenciales del snapshot $1 al ambiente destino en $2.
 remap_creds() {
-  jq --arg casa_pg "$CASA_PG" --arg trabajo_pg "$TRABAJO_PG" \
-     --arg casa_tryton "$CASA_TRYTON" --arg trabajo_tryton "$TRABAJO_TRYTON" \
+  jq --arg known_tryton " $KNOWN_TRYTON_IDS " \
      --arg tgt_pg_id "$TGT_PG_ID" --arg tgt_pg_name "$TGT_PG_NAME" \
      --arg tgt_tryton_id "$TGT_TRYTON_ID" --arg tgt_tryton_name "$TGT_TRYTON_NAME" \
      --arg tgt_bearer_id "$TGT_BEARER_ID" --arg tgt_bearer_name "$TGT_BEARER_NAME" \
      --arg tgt_header_id "$TGT_HEADER_ID" --arg tgt_header_name "$TGT_HEADER_NAME" \
-     --arg casa_header "$CASA_HEADER" --arg trabajo_header "$TRABAJO_HEADER" \
-     --arg sentinel_header "$SENTINEL_HEADER" \
     '.nodes |= map(
        . as $n
        | if (.credentials | type) != "object" then .
          else .credentials |= with_entries(
            if .key == "postgres" then
              (.value.id) as $cid
-             | if $cid == $casa_pg or $cid == $trabajo_pg then
-                 .value.id = $tgt_pg_id | .value.name = $tgt_pg_name
-               elif $cid == $casa_tryton or $cid == $trabajo_tryton then
-                 .value.id = $tgt_tryton_id | .value.name = $tgt_tryton_name
-               elif $n.name == "Query Active Employees" then
+             | if ($known_tryton | contains(" " + $cid + " ")) or $n.name == "Query Active Employees" then
                  .value.id = $tgt_tryton_id | .value.name = $tgt_tryton_name
                else
                  .value.id = $tgt_pg_id | .value.name = $tgt_pg_name
@@ -267,10 +275,9 @@ remap_creds() {
            elif .key == "httpHeaderAuth" then
              (.value.id) as $cid
              | if $tgt_header_id == "" then .
-               elif $cid == $casa_header or $cid == $trabajo_header
-                 or $cid == $sentinel_header or $cid == $tgt_header_id then
+               elif $cid == $tgt_header_id then .
+               else
                  .value.id = $tgt_header_id | .value.name = $tgt_header_name
-               else .
                end
            else . end
          )
@@ -282,11 +289,11 @@ count_cred() {
   # $1=archivo $2=rol(pg_n8n|pg_tryton|bearer|header) -> numero
   case "$2" in
     pg_n8n)
-      jq --arg a "$CASA_TRYTON" --arg b "$TRABAJO_TRYTON" \
-        '[.nodes[]? | select(.credentials.postgres?) | select(.credentials.postgres.id != $a and .credentials.postgres.id != $b and .name != "Query Active Employees")] | length' "$1" ;;
+      jq --arg known_tryton " $KNOWN_TRYTON_IDS " \
+        '[.nodes[]? | select(.credentials.postgres?) | (.credentials.postgres.id? // "") as $cid | select((($known_tryton | contains(" " + $cid + " ")) | not) and .name != "Query Active Employees")] | length' "$1" ;;
     pg_tryton)
-      jq --arg a "$CASA_TRYTON" --arg b "$TRABAJO_TRYTON" \
-        '[.nodes[]? | select(.credentials.postgres?) | select(.credentials.postgres.id == $a or .credentials.postgres.id == $b or .name == "Query Active Employees")] | length' "$1" ;;
+      jq --arg known_tryton " $KNOWN_TRYTON_IDS " \
+        '[.nodes[]? | select(.credentials.postgres?) | (.credentials.postgres.id? // "") as $cid | select(($known_tryton | contains(" " + $cid + " ")) or .name == "Query Active Employees")] | length' "$1" ;;
     bearer)
       jq '[.nodes[]? | select(.credentials.httpBearerAuth?)] | length' "$1" ;;
     header)
@@ -295,14 +302,14 @@ count_cred() {
 }
 
 count_header_outside() {
-  # $1=archivo -> httpHeaderAuth con id fuera de {casa,trabajo,destino,sentinela}
-  jq --arg a "$CASA_HEADER" --arg b "$TRABAJO_HEADER" \
-     --arg t "$TGT_HEADER_ID" --arg s "$SENTINEL_HEADER" \
-    '[.nodes[]? | select(.credentials.httpHeaderAuth?)
-      | select(.credentials.httpHeaderAuth.id != $a
-           and .credentials.httpHeaderAuth.id != $b
-           and .credentials.httpHeaderAuth.id != $t
-           and .credentials.httpHeaderAuth.id != $s)] | length' "$1"
+  # $1=archivo -> httpHeaderAuth con id distinto al destino y a la sentinela
+  # (se mapearan al zammad_header destino si el mapa lo define).
+  jq --arg t "$TGT_HEADER_ID" --arg s "$SENTINEL_HEADER" \
+     --arg known " $KNOWN_HEADER_IDS " \
+    '[.nodes[]? | select(.credentials.httpHeaderAuth?) | (.credentials.httpHeaderAuth.id? // "") as $cid
+      | select($cid != $t
+           and $cid != $s
+           and (($known | contains(" " + $cid + " ")) | not))] | length' "$1"
 }
 
 # Reescribe los workflowId de los 6 Execute del orquestador ($1) al
@@ -382,8 +389,8 @@ if [ "$MODE" = "remap" ]; then
       echo "n8n-remap: aviso: $SRC trae $HEADER_N httpHeaderAuth pero $TGT_CREDS no define zammad_header (se deja intacto)" >&2
     fi
     HEADER_OUT="$(count_header_outside "$SRC")"
-    if [ "$HEADER_OUT" != "0" ]; then
-      echo "n8n-remap: aviso: $SRC trae $HEADER_OUT httpHeaderAuth con id desconocido (no casa/trabajo/sentinela; se deja intacto)" >&2
+    if [ "$HEADER_OUT" != "0" ] && [ -z "$TGT_HEADER_ID" ]; then
+      echo "n8n-remap: aviso: $SRC trae $HEADER_OUT httpHeaderAuth fuera de mapas conocidos y $TGT_CREDS no define zammad_header (se dejan intactos)" >&2
     fi
 
     TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/n8n-remap.XXXXXX")" || fail "no se pudo crear temporal"
