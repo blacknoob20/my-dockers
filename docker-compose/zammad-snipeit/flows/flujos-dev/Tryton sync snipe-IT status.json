@@ -412,7 +412,7 @@
             },
             {
               "name": "Host",
-              "value": "financieroprueba.guayas.gob.ec"
+              "value": "={{ $env.TRYTON_HTTP_HOST || \"financieroprueba.guayas.gob.ec\" }}"
             }
           ]
         },
