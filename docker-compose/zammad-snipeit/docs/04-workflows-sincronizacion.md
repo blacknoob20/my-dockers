@@ -89,6 +89,8 @@ Create or update? ─┬─→ Create snipe-IT asset (POST /hardware)
 - Offset: `0`, Limit: `100`
 - **No hay paginacion**: solo se procesan los primeros 100 registros.
 
+> **Nota 2026-10-07 (portabilidad `TRYTON_HTTP_HOST`):** los 5 nodos Tryton usan `={{ $env.TRYTON_HTTP_HOST || "financieroprueba.guayas.gob.ec" }}` (antes `Host` fijo del Fix 2026-09-06); con la variable vacia el comportamiento no cambia. Espejo de `.ai/specs/tryton-activos.md`.
+
 ### Normalizacion (`Flatten assets`)
 
 De cada registro se extrae:

@@ -107,6 +107,8 @@ Is not alive? (IF)
 | `Mail notif` | HTTP Request | POST a `https://ws.guayas.gob.ec/public/mail` (multipart-form-data) |
 | `Stop and Error` | Stop and Error | Termina con error |
 
+> **Nota 2026-10-07 (portabilidad `TRYTON_HTTP_HOST`):** los 5 nodos Tryton (`Tryton login`, `Testing session`, `Search assets`, `Tryton status catalog`, `Read Owned Assets`) llevaban fijo `Host: financieroprueba.guayas.gob.ec` (Fix 2026-09-06, backend que exige Host sin puerto). Ahora usan `={{ $env.TRYTON_HTTP_HOST || "financieroprueba.guayas.gob.ec" }}`: con la variable vacia el comportamiento es identico al anterior; en instalaciones nuevas definir `TRYTON_HTTP_HOST` (ver `envs/n8n.env.example`, `docs/02` §2.1 y `docs/00-instructivo-implementacion.txt`).
+
 ### Output
 
 ```json
@@ -223,6 +225,8 @@ Authorization: Session <base64(user:uid:session)>
 - **ID:** `BFfvossXQY8Ck5zh` — activo, se dispara manualmente
 
 > **Fix 2026-09-07 (fase 3 — workflowIds por ambiente):** el snapshot (sabor casa) traía `workflowIds` casa (`QHc2/aOao/5Oes/S87X/ym0z/Yv8A`) que en trabajo son huérfanos. `scripts/n8n-remap.sh` v1.2.0 ya remapea los 6 `Execute` por nombre exacto de nodo al mapa `envs/n8n-workflows.{casa,trabajo}.json` (nueva clave `orchestrator`: casa `BFfvossXQY8Ck5zh`, trabajo `3hh7DBsrq8A1rIQg`; actualiza `value`/`cachedResultUrl`/`cachedResultName`). En trabajo el vivo `PFlL1vCJhhGR6qAr` (mismo nombre, `workflowIds` mezclados casa/trabajo, 1 run) se archivó y `3hh7DBsrq8A1rIQg` (v2 batch, 6 IDs trabajo, 24 runs) se renombró al nombre canónico y se actualizó vía push al snapshot incremental (22 nodos). Nota: `users` es `Yv8AlEkGEdwzRJrJ` en casa y `yjyUYjVEaZ9UniSs` en trabajo (objetos distintos, ambos válidos en su ambiente).
+
+> **Nota 2026-10-07 (`n8n-remap.sh` v1.4.0 generico):** `--to` acepta cualquier `<env>` (`envs/n8n-{creds,workflows}.<env>.json` desde los `.example`); casa/trabajo siguen valiendo. `postgres` se clasifica por union de `pg_tryton` conocidos + nombre `Query Active Employees`, `httpBearerAuth`/`httpHeaderAuth` van al destino (header solo si el mapa lo define) y `workflowIds` por nombre de nodo. Guia desde cero en `docs/00-instructivo-implementacion.txt`.
 - **Nota:** los workflows viejos `flows/Tryton sync snipe-IT models.json` y `flows/Tryton sync snipe-IT status.json` (IDs muertos) fueron reemplazados por los sub-workflows en `flows/flujos-dev/` listados arriba
 - **Orquesta (fase 1 — catálogos):** `Execute login` → `Search assets` → `Flatten assets` → `Category list`/`Status list` → `Split Out` por entidad → `Execute Tryton sync snipe-IT categories` / `Execute Tryton sync snipe-IT status` → `Wait categories & statuses` → `Model list` → `Execute Tryton sync snipe-IT models` (sub-workflows vía `Execute Workflow`; models sin `Split Out`: recibe el lote completo en 1 item y corre en modo once — ver Fix 2026-08-28 batch models)
 - **Orquesta (fase 2 — batch PG activos):** `Execute Tryton sync snipeIT models` → `Prepare staging payload` (Code: lee `$('Flatten assets').first().json.result` + `$('Get last sync').first().json.since` y emite `{payload: JSON.stringify(rows), total, is_full, since}`) → `Execute Tryton sync snipe-IT assets` (sub-workflow `Tryton sync snipe-IT assets` vía `Execute Workflow`, `waitForSubWorkflow: true`, ID del ambiente —casa `ym0zaIpEj3J8xg2l`, trabajo `v6K5kipkr7UKp0fE`—) → `Execute Tryton sync snipe-IT users assets` (sub-workflow `Tryton sync snipe-IT users assets` vía `Execute Workflow`, input `{ok}`). Ver detalle del sub en § Tryton sync snipe-IT assets.
