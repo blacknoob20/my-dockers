@@ -1,0 +1,489 @@
+INSTRUCTIVO DE ADMINISTRACIÓN - ZAMMAD 7.1.1 (ES)
+==================================================
+
+ÁMBITO: Stack docker-compose/zammad-snipeit
+VERSIÓN: Zammad 7.1.1 - Interfaz Español (ES)
+OBJETIVO: Crear usuario, grupo, asignar rol, crear token API,
+          crear objeto y crear macro.
+
+LEYENDA: HACER = Acción a realizar
+         ESPERADO = Resultado correcto
+         SI FALLA = Qué comprobar/solucionar
+
+ÍNDICE
+------
+FASE 1 | CREAR USUARIO
+FASE 2 | CREAR GRUPO
+FASE 3 | ASIGNAR ROL AL USUARIO/GRUPO
+FASE 4 | CREAR TOKEN DE API (USUARIO DE SERVICIO)
+FASE 5 | CREAR OBJETO (OBJECT MANAGER)
+FASE 6 | CREAR MACRO
+ANEXO A | RUTAS ADMIN ZAMMAD 7.1.1 (ES)
+ANEXO B | GOTCHAS CRÍTICOS (TOKEN/OBJETOS/MACROS)
+ANEXO C | COMANDOS DE CONSOLA (RAILS RUNNER)
+
+
+FASE 1 | CREAR USUARIO
+----------------------
+
+HACER 1.1 - Acceder a gestión de usuarios
+  Navegar: Administración → Gestionar → Usuarios
+  URL directa (7.1.1 ES): #manage/users
+
+ESPERADO 1.1
+  Se muestra listado de usuarios. Botón "Nuevo Usuario" visible.
+
+SI FALLA 1.1
+  - Comprobar permisos: usuario con rol Admin activo.
+  - Verificar sesión válida (no expirada).
+
+HACER 1.2 - Crear nuevo usuario
+  Pulsar "Nuevo Usuario".
+  Rellenar obligatorios:
+    - Nombre (nombre completo)
+    - Apellido (o segundo campo según formulario)
+    - Dirección de correo electrónico (única)
+  Configuración:
+    - Rol: seleccionar rol apropiado (ver FASE 3)
+    - Grupo(s): asignar grupo (ver FASE 2/3)
+    - Activo: marcar SI (importante para tokens, ver ANEXO B)
+
+ESPERADO 1.2
+  Formulario guarda sin errores. Usuario aparece en listado.
+
+SI FALLA 1.2
+  - Email duplicado: comprobar si ya existe (buscar en listado).
+  - Datos inválidos: revisar formato email.
+  - Permisos insuficientes: rol admin requerido.
+
+HACER 1.3 - Verificar estado del usuario
+  Abrir usuario creado → Pestaña General/Datos.
+  Confirmar "Activo" = Sí.
+
+ESPERADO 1.3
+  Usuario activo y con rol/grupos asignados.
+
+SI FALLA 1.3
+  Corregir estado antes de generar token API (no dejar inactivo
+  si va a usarse con token persistente).
+
+
+FASE 2 | CREAR GRUPO
+-------------------
+
+HACER 2.1 - Acceder a gestión de grupos
+  Navegar: Administración → Gestionar → Grupos
+  URL directa (7.1.1 ES): #manage/groups
+
+ESPERADO 2.1
+  Listado de grupos. Botón "Nuevo Grupo" visible.
+
+SI FALLA 2.1
+  Comprobar permisos de administrador.
+
+HACER 2.2 - Crear nuevo grupo
+  Pulsar "Nuevo Grupo".
+  Campos mínimos:
+    - Nombre: nombre descriptivo (p.ej. TI, Soporte, Integraciones)
+    - Descripción (opcional)
+  Guardar.
+
+ESPERADO 2.2
+  Grupo creado y aparece en listado.
+
+SI FALLA 2.2
+  Nombre duplicado o vacío. Corregir y reintentar.
+
+NOTA: Los grupos sirven para segmentación de tickets y para
+asignación masiva de permisos vía roles (FASE 3).
+
+
+FASE 3 | ASIGNAR ROL AL USUARIO/GRUPO
+-------------------------------------
+
+HACER 3.1 - Acceder a gestión de roles
+  Navegar: Administración → Gestionar → Roles
+  URL directa (7.1.1 ES): #manage/roles
+
+ESPERADO 3.1
+  Listado de roles. "Nuevo Rol" visible.
+
+SI FALLA 3.1
+  Permisos insuficientes.
+
+HACER 3.2 - Crear/editar rol (recomendado)
+  Crear nuevo rol (mínimo privilegios) para usuario de servicio:
+    - Nombre: descriptivo (p.ej. "api-integracion")
+    - Seleccionar permisos necesarios (lectura/escritura tickets,
+      objetos, etc.) según principio de mínimo privilegio.
+  Guardar.
+
+ESPERADO 3.2
+  Rol guardado correctamente.
+
+SI FALLA 3.2
+  Revisar permisos conflictivos. No asignar "Administrador"
+  a cuentas de servicio salvo justificación explícita.
+
+HACER 3.3 - Asignar rol a usuario
+  Volver a: Administración → Gestionar → Usuarios → [Usuario]
+  Pestaña "Rol" / Permisos/Roles según UI 7.1.1 ES.
+  Asignar rol creado. Guardar cambios.
+
+ESPERADO 3.3
+  Usuario queda con el rol asignado.
+
+SI FALLA 3.3
+  Comprobar que el rol existe y no hay validación bloqueante.
+
+HACER 3.4 - Asignar grupo(s) al usuario
+  En ficha de usuario → Grupos. Añadir grupo(s) creados (FASE 2).
+  Guardar.
+
+ESPERADO 3.4
+  Usuario pertenece a los grupos esperados.
+
+SI FALLA 3.4
+  Grupo no aparece: verificar creación (FASE 2).
+
+NOTA: La efectividad de permisos combina Rol + Grupos. Aplicar
+mínimo privilegio para tokens de API.
+
+
+FASE 4 | CREAR TOKEN DE API (USUARIO DE SERVICIO)
+------------------------------------------------
+
+IMPORTANTE (GOTCHA): Ver ANEXO B antes de proceder.
+
+HACER 4.1 - Opción A: Crear token desde perfil del propio usuario
+  (Usuario crea su propio token - método estándar)
+  1. Clic en Avatar (arriba derecha) → Perfil
+  2. Ir a "Token de acceso" (Access Token)
+  3. Pulsar "Crear un Token de acceso personal"
+  4. Rellenar:
+     - Nombre: identificador claro (p.ej. "n8n-zammad-enrich")
+     - Expira: definir caducidad (recomendado). Dejar vacío solo
+       si está justificado y controlado.
+     - Permisos: seleccionar permisos mínimos para API (action=api)
+  5. Guardar/Crear
+
+ESPERADO 4.1
+  Se muestra el **valor del token UNA ÚNICA VEZ** (no vuelve a mostrarse).
+  Copiarlo inmediatamente y almacenarlo en gestor seguro (env/secrets).
+
+SI FALLA 4.1
+  Usuario inactivo: no podrá crear/usar token persistente (ver ANEXO B).
+  Permisos UI bloqueados: comprobar rol.
+
+HACER 4.2 - Opción B: Crear token como Admin (sin conocer contraseña)
+  (Switch a perspectiva del usuario - recomendado para svc)
+  1. Administración → Gestionar → Usuarios → [Usuario de servicio]
+  2. Pulsar "Ver desde la perspectiva del usuario" (View as user / Switch session)
+  3. Cambiar a ese usuario. Ir a Avatar → Perfil → Token de acceso
+  4. Crear token igual que 4.1 (Nombre + Expira + Permisos)
+  5. Copiar valor **UNA VEZ**. Cerrar sesión/perspectiva y volver a Admin.
+
+ESPERADO 4.2
+  Token creado. Valor mostrado una única vez. Copiado a seguro.
+
+SI FALLA 4.2
+  Switch session no disponible: permisos admin insuficientes.
+
+HACER 4.3 - Opción C: Crear token vía consola (rails runner)
+  Úsese solo si UI no permite. Ejecutar dentro del contenedor Zammad app:
+    rails runner "Token.create(action: 'api', persistent: true, user_id: <USER_ID>, preferences: {permission: ['ticket.agent', 'ticket.customer']})"
+  (Ajustar permission array al mínimo necesario. Ver permisos API requeridos.)
+
+ESPERADO 4.3
+  Comando retorna objeto creado. El **secret/token** NO se imprime
+  por defecto en algunos casos; Zammad solo lo muestra una vez en UI.
+  Para obtener valor mostrado una vez, usar Opción A/B. Si se necesita
+  regenerar: borrar token y crear de nuevo.
+
+SI FALLA 4.3
+  USER_ID incorrecto, usuario inactivo o permisos DB. Ver logs Zammad.
+
+HACER 4.4 - Verificar token (smoke test)
+  Probar con curl (ejemplo mínimo):
+    curl -X GET "https://<zammad-host>/api/v1/users/me" \
+      -H "Authorization: Bearer <TOKEN>" \
+      -H "Content-Type: application/json"
+
+ESPERADO 4.4
+  HTTP 200 OK. Respuesta JSON con usuario activo.
+
+SI FALLA 4.4
+  HTTP 401/403: token inválido, caducado o permisos insuficientes.
+  HTTP 500: revisar conectividad/SSL.
+  Caso crítico: usuario **inactivo** → token inválido (ver ANEXO B).
+
+ADVERTENCIA 4.5 - Almacenamiento
+  - Nunca commitear token en repo (docs, .env, scripts).
+  - Usar variables de entorno/secret manager.
+  - Si se pierde el valor (no copiado): eliminar token existente
+    y crear uno nuevo.
+
+
+FASE 5 | CREAR OBJETO (OBJECT MANAGER)
+-------------------------------------
+
+IMPORTANTE (GOTCHA): Tras "Actualizar Base de Datos" es
+**OBLIGATORIO reiniciar Zammad** (railsserver, scheduler, websocket).
+Ver ANEXO B completo.
+
+HACER 5.1 - Acceder a Object Manager
+  Navegar: Administración → Sistema → Objetos
+  URL directa (7.1.1 ES): #system/object_manager
+
+ESPERADO 5.1
+  Listado de objetos (Ticket, User, Organization...). Botón
+  "Nuevo atributo" visible (según UI).
+
+SI FALLA 5.1
+  Permisos insuficientes (requiere admin sistema).
+
+HACER 5.2 - Crear nuevo atributo de objeto
+  Pulsar "Nuevo atributo" (New Attribute).
+  Configurar:
+    - Objeto destino: Ticket / User / Organization (seleccionar correcto)
+    - Nombre de atributo (interno): usar snake_case o nombre técnico
+    - Etiqueta (display): nombre visible en UI
+    - Tipo de dato: Text, Select, Integer, Date, Boolean, etc.
+    - Obligatorio/Requerido: según caso de uso
+    - Configuraciones adicionales según tipo
+
+ESPERADO 5.2
+  Atributo añadido al esquema del objeto (pendiente de migración DB).
+
+SI FALLA 5.2
+  Validaciones de nombre/tipo. Revisar caracteres no permitidos.
+
+HACER 5.3 - Aplicar migración (Actualizar Base de Datos)
+  Desde Object Manager, pulsar **"Actualizar Base de Datos"**
+  (Update Database / Execute migrations). Aceptar confirmación.
+
+ESPERADO 5.3
+  Migración ejecutada correctamente. UI indica éxito.
+
+SI FALLA 5.3
+  Error de validación/DB: revisar logs de Zammad (app). No continuar
+  hasta resolver error.
+
+HACER 5.4 - REINICIAR ZAMMAD (OBLIGATORIO)
+  Tras migración exitosa, **reiniciar obligatoriamente** todos
+  los procesos de Zammad (mínimo):
+    - railsserver (puma/unicorn)
+    - scheduler
+    - websocket
+
+  En stack docker-compose (ejemplo):
+    docker compose -f docker-compose/zammad-snipeit/docker-compose.yml \
+      restart zammad
+
+  O reiniciar servicio completo según despliegue.
+
+ESPERADO 5.4
+  Servicios levantan sin errores. Web UI accesible.
+
+SI FALLA 5.4
+  Revisar logs: `docker compose logs -f zammad` (stack). Corregir
+  antes de usar atributos nuevos.
+
+HACER 5.5 - Verificar atributo creado
+  Abrir objeto afectado (p.ej. Ticket) en UI o edición.
+  Comprobar que el nuevo campo aparece.
+
+ESPERADO 5.5
+  Campo visible/configurado correctamente.
+
+SI FALLA 5.5
+  No reiniciado (5.4) o migración fallida (5.3). Repetir pasos.
+
+NOTAS 5.6 - Restricciones importantes (Object Manager)
+  - El **tipo de atributo NO se puede cambiar** una vez aplicado/migrado.
+    Planificar tipo antes de ejecutar migración.
+  - Atributos nuevos **NO rellenan tickets ya existentes**. Solo
+    afectarán a tickets creados/actualizados tras su existencia.
+  - Patrón API equivalente: POST /api/v1/object_manager_attributes +
+    POST /api/v1/object_manager_attributes_execute_migrations
+    (mismo patrón que scripts/zammad-ticket-objects.sh).
+
+SI FALLA 5.6 (cambio de tipo necesario)
+  Crear atributo nuevo con tipo correcto, migrar+reiniciar,
+  migrar datos si procede (script/manual), eliminar antiguo
+  (con precaución) si no usado.
+
+
+FASE 6 | CREAR MACRO
+-------------------
+
+IMPORTANTE (GOTCHA): Macro NO dispara Triggers por sí sola.
+Si hay atributos requeridos y no se cubren, **NO se aplica ninguna acción**.
+Macros no soportan variables. Ver ANEXO B.
+
+HACER 6.1 - Acceder a Macros
+  Navegar: Administración → Gestionar → Macros
+  URL directa (7.1.1 ES): #manage/macros
+
+ESPERADO 6.1
+  Listado de macros. Botón "Nueva Macro" visible.
+
+SI FALLA 6.1
+  Permisos insuficientes.
+
+HACER 6.2 - Crear nueva macro
+  Pulsar "Nueva Macro".
+  Configurar:
+    - Nombre: descriptivo (visible en UI)
+    - Grupo(s): limitar alcance (recomendado)
+    - Activa: Sí
+    - Acciones: definir cambios a aplicar al ticket
+      (asignar grupo/agente, cambiar estado/prioridad, setear
+       atributos de objeto, añadir artículo/comentario, etiquetas...)
+    - Condiciones (opcional): filtrar cuándo aparece/aplica
+
+ESPERADO 6.2
+  Macro guardada sin errores.
+
+SI FALLA 6.2
+  Validaciones: nombre vacío o acciones inválidas.
+
+HACER 6.3 - Comprobar dependencias (Triggers)
+  Recordar: **una macro NO dispara Triggers por sí sola**.
+  Si se desea ejecución automática por evento, crear/ajustar Trigger
+  (Administration → System → Triggers) que invoque o active lógica
+  acorde. La macro se ejecuta manualmente (6.4).
+
+ESPERADO 6.3
+  Decisión tomada: manual o con Trigger asociado.
+
+SI FALLA 6.3
+  Esperado no automático: no es error.
+
+HACER 6.4 - Probar ejecución de macro
+  Abrir un ticket de prueba.
+  Localizar botón de "Actualizar" (Update). En la parte inferior
+  o sección desplegable aparece selector de Macros (o botón ^ junto a Actualizar).
+  Seleccionar macro → Ejecutar/Actualizar.
+
+  Alternativa: Acción masiva (Bulk action) sobre varios tickets
+  (selección múltiple) → aplicar macro.
+
+ESPERADO 6.4
+  Macro aplica todas las acciones configuradas. Ticket actualizado
+  según esperado.
+
+SI FALLA 6.4
+  - **Falta atributo requerido**: si algún atributo requerido no
+    está cumplimentado y la macro intenta modificarlo o las
+    condiciones exigenlo → **NO se aplica ninguna acción** (comportamiento
+    verificado 7.1.1). Solución: cubrir atributo requerido antes
+    de ejecutar macro, o relajar requerimiento temporalmente.
+  - **Macro sin variables**: Zammad 7.1.1 no soporta variables
+    dinámicas en macros. Usar valores fijos o Triggers/automatismos.
+  - Alcance/grupos: macro puede no aparecer si ticket fuera de grupos
+    permitidos.
+  - Permisos: agente sin permisos para acciones de macro.
+
+NOTA 6.5 - Buenas prácticas
+  - Probar siempre en ticket de prueba antes de producción.
+  - Usar nombres claros y grupos acotados.
+  - Documentar macro (descripción) si forma parte de flujo.
+
+
+ANEXO A | RUTAS ADMIN ZAMMAD 7.1.1 (ES)
+--------------------------------------
+
+Gestionar (Manage):
+  Usuarios:  Administración → Gestionar → Usuarios  (#manage/users)
+             Botón: "Nuevo Usuario"
+  Grupos:    Administración → Gestionar → Grupos    (#manage/groups)
+             Botón: "Nuevo Grupo"
+  Roles:     Administración → Gestionar → Roles     (#manage/roles)
+             Botón: "Nuevo Rol"
+  Macros:    Administración → Gestionar → Macros    (#manage/macros)
+             Botón: "Nueva Macro"
+
+Sistema (System):
+  Objetos (Object Manager):  Administración → Sistema → Objetos
+                             (#system/object_manager)
+                             Acción: "Nuevo atributo" + "Actualizar Base de Datos"
+  API:                      Administración → Sistema → API
+                             (#system/api)
+                             Toggle: "Token de acceso"
+
+Perfil (Usuario):
+  Token de acceso:  Avatar (arriba derecha) → Perfil → Token de acceso
+                    Botón: "Crear un Token de acceso personal"
+
+
+ANEXO B | GOTCHAS CRÍTICOS (TOKEN/OBJETOS/MACROS)
+------------------------------------------------
+
+B.1 - TOKEN DE API
+  - Creación: Solo el propio usuario puede crearse su token desde Perfil.
+    Admin puede usar "Ver desde la perspectiva del usuario" (switch session)
+    para crearlo sin contraseña (Opción 4.2).
+  - Valor mostrado: **UNA SOLA VEZ**. Si no se copia → borrar y recrear.
+  - Permisos: Token NUNCA hereda más permisos que su usuario/rol.
+    Aplicar mínimo privilegio.
+  - Estado del usuario (CRÍTICO - 6.5.5 y 7.1.1):
+    `Token#check?` invalida token si usuario está **INACTIVO**
+    (`persistent && user.active == false`). En develop/7.3 se eliminó
+    esa condición.
+    → **NUNCA desactivar un usuario de servicio en runtime** si usa token API.
+    → Desactivarlo tras provisioning (cleanup) sí invalida su token (esperado).
+  - Caducidad: Definir expiry recomendado. Tokens persistentes requieren
+    usuario ACTIVO.
+
+B.2 - OBJECT MANAGER (OBJETOS)
+  - Migración DB: Tras pulsar "Actualizar Base de Datos" es
+    **OBLIGATORIO reiniciar Zammad** (railsserver, scheduler, websocket).
+  - Tipo inmutable: El **tipo de atributo NO se puede cambiar** una
+    vez aplicado. Planificar antes de migrar.
+  - Tickets existentes: Atributos nuevos **NO rellenan tickets ya existentes**.
+    Solo aplican a nuevos tickets o actualizaciones posteriores.
+  - API equivalente: object_manager_attributes +
+    object_manager_attributes_execute_migrations (ver patrón en
+    scripts/zammad-ticket-objects.sh).
+
+B.3 - MACROS
+  - Sin variables: Macros **NO soportan variables** (7.1.1). Usar valores fijos.
+  - Atributos requeridos: Si falta un atributo requerido, **NO se aplica
+    ninguna acción** de la macro. Cubrir requisito antes de ejecutar.
+  - No dispara Triggers: Una macro **NO dispara Triggers por sí sola**.
+    Requiere Trigger para ejecución automática por eventos.
+  - Ejecución: Manual (botón Actualizar → Macros) o Acción masiva.
+    Alcance limitado por Grupos de la macro.
+
+B.4 - GENERAL
+  - Rutas verificadas contra Zammad 7.1.1 (ES). Coherentes con 6.5.5.
+  - Cambios entre versiones menores pueden afectar labels UI; rutas #hash
+    se mantienen mayormente estables.
+
+
+ANEXO C | COMANDOS DE CONSOLA (RAILS RUNNER)
+--------------------------------------------
+
+Crear token API vía consola (dentro contenedor app de Zammad):
+
+  rails runner "Token.create(action: 'api', persistent: true, user_id: <USER_ID>, preferences: {permission: ['ticket.agent']})"
+
+Notas:
+  - <USER_ID>: ID numérico del usuario (Gestionar → Usuarios → abrir → ID).
+  - permission: ajustar array a mínimo necesario (p.ej. ticket.agent,
+    ticket.customer, admin.* solo si imprescindible).
+  - Valor del token: Zammad lo muestra **UNA VEZ** en UI. Para obtenerlo
+    visualmente usar Opción 4.2 (switch session). No se imprime completo
+    de forma segura en stdout en todos los casos.
+
+Listar tokens de usuario (verificación):
+
+  rails runner "p Token.where(user_id: <USER_ID>).pluck(:id,:action,:persistent,:created_at)"
+
+Comprobar estado usuario:
+
+  rails runner "p User.find(<USER_ID>).attributes.slice('id','login','email','active')"
+
+
+FIN DEL INSTRUCTIVO
