@@ -16,6 +16,7 @@ RUN apk update && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
   libpng-dev \
   postgresql-dev \
   openldap-dev \
+  icu-dev \
   zip \
   curl \
   bash
@@ -65,10 +66,9 @@ RUN \
   docker-php-ext-configure pdo_pgsql &&\
   docker-php-ext-configure oci8 --with-oci8=instantclient,$ORACLE_HOME &&\
   docker-php-ext-configure pdo_oci --with-pdo-oci=instantclient,$ORACLE_HOME &&\
-  docker-php-ext-install -j$(nproc) oci8 zip soap calendar gd ldap pdo_oci pdo_mysql pdo_pgsql mysqli
+  docker-php-ext-install -j$(nproc) oci8 zip soap calendar gd ldap pdo_oci pdo_mysql pdo_pgsql mysqli bcmath intl
 RUN pecl install xdebug-3.1.6 && docker-php-ext-enable xdebug
 RUN apk del .build-deps
-
 FROM php:7.4-fpm-alpine
 
 COPY --from=oci_instant_client /opt/oracle/client/minify/ /opt/oracle/client/11.2/
@@ -86,11 +86,11 @@ RUN apk update &&\
   openldap-dev\
   libnsl\
   libaio\
-  libpq &&\
+  libpq\
+  icu-libs &&\
   ln -s /usr/lib/libnsl.so.3.0.0 $ORACLE_HOME/libnsl.so.1
 
-RUN docker-php-ext-enable zip soap calendar gd ldap oci8 pdo_oci pdo_mysql mysqli pdo_pgsql opcache xdebug
-
+RUN docker-php-ext-enable zip soap calendar gd ldap oci8 pdo_oci pdo_mysql mysqli pdo_pgsql bcmath intl opcache xdebug
 # Configurar Xdebug con valores fijos para evitar problemas con variables de entorno
 RUN echo "xdebug.mode=debug" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini && \
   echo "xdebug.client_host=host.docker.internal" >> /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini && \
