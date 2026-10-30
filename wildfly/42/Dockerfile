@@ -1,67 +1,93 @@
 # =============================================================================
-# WildFly 42.0.0.Final sobre Alpine Linux + Eclipse Temurin JDK 21
+# WildFly 42.0.0.Final sobre Alpine - versión OPTIMIZADA (~250-300 MB)
 # =============================================================================
-# Imagen base: Alpine con OpenJDK 21 (Eclipse Temurin).
-# Tamaño aproximado final: ~ 450 MB (frente a ~ 700+ MB de la imagen UBI).
+# Estrategia frente a la versión anterior (708 MB):
+#   1. jlink -> genera un JRE a medida (~80-100 MB) en lugar del JDK completo
+#      (~200 MB). Incluye jdk.compiler para que sigan compilándose JSPs en runtime.
+#   2. Elimina de WildFly: docs/, appclient/, domain/, welcome-content/,
+#      scripts Windows, historial XML, etc.
+#   3. Capas RUN fusionadas y cache de apk limpio.
+#   4. Imagen final sin herramientas de build (curl, tar, bash de builder).
 # =============================================================================
 
-# ---------- Etapa 1: construcción / descarga de WildFly -----------------------
-FROM eclipse-temurin:21-jdk-alpine AS builder
+# ---------- Etapa 1: descarga y limpieza de WildFly ---------------------------
+FROM eclipse-temurin:21-jdk-alpine AS wildfly-builder
 
 ARG WILDFLY_VERSION=42.0.0.Final
-ARG WILDFLY_SHA256= # opcional: pega aquí el SHA256 del tarball para verificarlo
 ARG WILDFLY_URL=https://github.com/wildfly/wildfly/releases/download/${WILDFLY_VERSION}/wildfly-${WILDFLY_VERSION}.tar.gz
 
-# Herramientas mínimas necesarias para descargar y descomprimir
-RUN apk add --no-cache curl tar
+RUN apk add --no-cache curl tar && \
+  curl -fsSL ${WILDFLY_URL} -o /tmp/wildfly.tar.gz && \
+  mkdir -p /opt/wildfly && \
+  tar -xzf /tmp/wildfly.tar.gz -C /opt/wildfly --strip-components=1 && \
+  rm -f /tmp/wildfly.tar.gz && \
+  # --- Eliminar contenido prescindible de WildFly -------------------------
+  rm -rf /opt/wildfly/docs \
+  /opt/wildfly/appclient \
+  /opt/wildfly/domain \
+  /opt/wildfly/standalone/configuration/standalone_xml_history \
+  /opt/wildfly/standalone/tmp \
+  /opt/wildfly/standalone/data \
+  /opt/wildfly/standalone/log \
+  /opt/wildfly/bin/*.bat \
+  /opt/wildfly/bin/*.ps1 \
+  /opt/wildfly/bin/*.cmd \
+  /opt/wildfly/bin/appclient.sh \
+  /opt/wildfly/bin/domain.sh \
+  /opt/wildfly/bin/domain.bat \
+  /opt/wildfly/bin/jboss-cli-logging.properties \
+  /opt/wildfly/.installation \
+  /opt/wildfly/modules/system/layers/base/org/wildfly/extension/ejb3/resources 2>/dev/null || true && \
+  apk del curl tar && \
+  rm -rf /var/cache/apk/*
 
-WORKDIR /tmp
+# ---------- Etapa 2: JRE a medida con jlink ----------------------------------
+FROM eclipse-temurin:21-jdk-alpine AS jre-builder
 
-# Descarga del tarball de WildFly
-RUN curl -fsSL --retry 3 ${WILDFLY_URL} -o wildfly.tar.gz \
-  && if [ -n "${WILDFLY_SHA256}" ]; then \
-  echo "${WILDFLY_SHA256}  wildfly.tar.gz" | sha256sum -c -; \
-  fi \
-  && mkdir -p /opt/wildfly \
-  && tar -xzf wildfly.tar.gz -C /opt/wildfly --strip-components=1 \
-  && rm -f wildfly.tar.gz
+# Módulos JDK necesarios para WildFly (incluye jdk.compiler para JSP runtime)
+RUN jlink \
+  --add-modules java.base,java.logging,java.management,java.management.rmi,java.naming,java.transaction.xa,java.xml,java.desktop,java.instrument,java.security.jgss,java.security.sasl,java.sql,java.sql.rowset,java.compiler,java.scripting,java.net.http,java.rmi,java.datatransfer,jdk.compiler,jdk.zipfs,jdk.unsupported,jdk.management,jdk.management.agent,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.httpserver,jdk.naming.dns,jdk.naming.rmi,java.xml.crypto,java.prefs,jdk.charsets,jdk.localedata,jdk.security.auth,jdk.security.jgss \
+  --strip-debug --no-header-files --no-man-pages \
+  --compress=zip-6 \
+  --module-path "${JAVA_HOME}/jmods" \
+  --output /opt/jre-slim && \
+  # Copiar cacerts para TLS
+  cp ${JAVA_HOME}/lib/security/cacerts /opt/jre-slim/lib/security/cacerts
 
-# ---------- Etapa 2: imagen final de runtime ---------------------------------
-FROM eclipse-temurin:21-jdk-alpine
+# ---------- Etapa 3: imagen final de runtime ---------------------------------
+FROM alpine:3.20
 
-LABEL org.opencontainers.image.title="wildfly-alpine" \
-  org.opencontainers.image.description="WildFly 42.0.0.Final on Alpine + Temurin JDK 21" \
+LABEL org.opencontainers.image.title="wildfly-alpine-slim" \
+  org.opencontainers.image.description="WildFly 42.0.0.Final on Alpine + custom JRE (jlink)" \
   org.opencontainers.image.source="https://github.com/wildfly/wildfly" \
   org.opencontainers.image.licenses="Apache-2.0"
 
-# Variables de entorno
 ENV JBOSS_HOME=/opt/wildfly \
+  JAVA_HOME=/opt/jre-slim \
+  PATH=/opt/jre-slim/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   WILDFLY_USER=wildfly \
   JAVA_OPTS="-Xms64m -Xmx512m -XX:MaxMetaspaceSize=256m" \
   LANG=C.UTF-8
 
-# Paquetes necesarios: bash (WildFly usa scripts bash) y tzdata para hora local
-RUN apk add --no-cache bash tzdata \
-  && addgroup -S ${WILDFLY_USER} \
-  && adduser -S -G ${WILDFLY_USER} -h ${JBOSS_HOME} -s /bin/bash ${WILDFLY_USER}
+# Solo bash (scripts de WildFly) y tzdata; sin JDK, sin curl, sin tar
+RUN apk add --no-cache bash tzdata && \
+  addgroup -S ${WILDFLY_USER} && \
+  adduser -S -G ${WILDFLY_USER} -h ${JBOSS_HOME} -s /bin/bash ${WILDFLY_USER} && \
+  rm -rf /var/cache/apk/*
 
-# Copiar WildFly ya descomprimido desde la etapa builder
-COPY --from=builder /opt/wildfly ${JBOSS_HOME}
+# JRE a medida (sin JDK completo)
+COPY --from=jre-builder /opt/jre-slim /opt/jre-slim
 
-# Ajustar permisos y crear directorios de datos
+# WildFly ya limpio
+COPY --from=wildfly-builder /opt/wildfly ${JBOSS_HOME}
+
 RUN mkdir -p ${JBOSS_HOME}/standalone/data \
-  && mkdir -p ${JBOSS_HOME}/standalone/log \
-  && mkdir -p ${JBOSS_HOME}/standalone/deployments \
-  && chown -R ${WILDFLY_USER}:${WILDFLY_USER} ${JBOSS_HOME}
+  ${JBOSS_HOME}/standalone/log \
+  ${JBOSS_HOME}/standalone/deployments && \
+  chown -R ${WILDFLY_USER}:${WILDFLY_USER} ${JBOSS_HOME}
 
 USER ${WILDFLY_USER}
 
-# Puertos expuestos:
-#   8080 -> HTTP (aplicaciones)
-#   8443 -> HTTPS (si se habilita TLS)
-#   9990 -> Consola de administración (HTTP)
-#   9993 -> Consola de administración (HTTPS)
 EXPOSE 8080 8443 9990 9993
 
-# Comando por defecto: arranque standalone escuchando en todas las interfaces
 CMD ["sh", "-c", "${JBOSS_HOME}/bin/standalone.sh -b 0.0.0.0 -bmanagement 0.0.0.0"]
