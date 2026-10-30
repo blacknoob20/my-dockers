@@ -8,6 +8,7 @@
 #      scripts Windows, historial XML, etc.
 #   3. Capas RUN fusionadas y cache de apk limpio.
 #   4. Imagen final sin herramientas de build (curl, tar, bash de builder).
+#   5. COPY --chown para asignar propiedad en la copia (sin capa duplicada por chown).
 # =============================================================================
 
 # ---------- Etapa 1: descarga y limpieza de WildFly ---------------------------
@@ -75,16 +76,18 @@ RUN apk add --no-cache bash tzdata && \
   adduser -S -G ${WILDFLY_USER} -h ${JBOSS_HOME} -s /bin/bash ${WILDFLY_USER} && \
   rm -rf /var/cache/apk/*
 
-# JRE a medida (sin JDK completo)
+# JRE a medida (sin JDK completo) — propiedad root (no modificable por wildfly)
 COPY --from=jre-builder /opt/jre-slim /opt/jre-slim
 
-# WildFly ya limpio
-COPY --from=wildfly-builder /opt/wildfly ${JBOSS_HOME}
+# WildFly ya limpio — ownership asignado durante la copia (sin capa duplicada por chown)
+COPY --from=wildfly-builder --chown=wildfly:wildfly /opt/wildfly ${JBOSS_HOME}
 
 RUN mkdir -p ${JBOSS_HOME}/standalone/data \
   ${JBOSS_HOME}/standalone/log \
   ${JBOSS_HOME}/standalone/deployments && \
-  chown -R ${WILDFLY_USER}:${WILDFLY_USER} ${JBOSS_HOME}
+  chown wildfly:wildfly ${JBOSS_HOME}/standalone/data \
+  ${JBOSS_HOME}/standalone/log \
+  ${JBOSS_HOME}/standalone/deployments
 
 USER ${WILDFLY_USER}
 
