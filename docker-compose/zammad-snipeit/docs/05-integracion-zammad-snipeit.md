@@ -87,6 +87,79 @@ Crea `snipe_asset_count` (integer), `snipe_asset_tags` y `snipe_asset_summary`
 Opción manual — Admin → Objetos → Ticket → 3 atributos con los mismos nombres
 internos → *Update Database* → mismo reinicio.
 
+### 5.5b Maestros de Mesa de Servicios (2026-11-27)
+
+El script anterior **solo** crea los 3 campos `snipe_asset_*`. Los maestros
+siguientes se sincronizaron desde la BD Zammad de desarrollo `dbzammad`
+(`10.100.2.230:9440`, credenciales `TRYTON_DB_*` en `envs/zammad-db.env`):
+
+| Objeto | Estado en local |
+|--------|-----------------|
+| Prioridades | `P4 - Baja` (id 1), `P3 - Media` (id 2, default), `P2 - Alta` (id 3), `P1 - Crítica` (id 4) |
+| SLAs | P1 15 min/2 h · P2 30 min/4 h · P3 60 min/8 h · P4 120 min/24 h, calendario id 1 `Horario DTICS - Prefectura del Guayas` (11 feriados) |
+| Campos Ticket | `servicio_catalogo` (15 servicios P1-P4), `area_departamento`, `activo_afectado`, `csat` |
+
+Aplicado con `rails runner` en `zammad-railsserver` (el `ZAMMAD_TOKEN_PROV` de
+`envs/n8n.env` pertenece a otra instancia), `ObjectManager::Attribute.add` +
+`migration_execute` y reinicio de railsserver/scheduler/websocket. Los IDs de
+prioridad se preservaron para no alterar tickets existentes ni las condiciones
+`ticket.priority_id` de los SLAs. Fuera de alcance: grupos y derivación
+automática servicio → área/prioridad. Detalle canónico en
+`.ai/specs/zammad-tickets.md`, sección "Maestros de Mesa de Servicios".
+
+### 5.5c Operación de Mesa de Servicios en local (2026-11-27)
+
+Además de los maestros (§5.5b), se sincronizaron los objetos operativos de
+`dbzammad`:
+
+| Objeto | Estado en local |
+|--------|-----------------|
+| Grupos | `Soporte Técnico` (2), `Infraestructura` (3), `N3 (retirado)` (4, inactivo), `Proyectos (Desarrollo)` (5), `Telecomunicaciones` (6) |
+| Usuarios | 7 responsables de escalamiento con los emails de dev (ids locales 16-22); 18 membrésias; `svc.n8n@…` → `svc-n8n@…` |
+| Triggers | Acuse de recibo, auto-prioridad P1-P4 por catálogo, CSAT al cierre, derivación a Infraestructura/Telecomunicaciones |
+| Módulos de texto | 8 respuestas predefinidas |
+| Jobs | 32 reglas de escalamiento 50 %/75 %, activas, con nota interna + tag `escalado_50`/`escalado_75` + correo |
+| Correo | `notificaciones@zammad.local` (canal de prueba), `notification_sender` de prueba, `fqdn=localhost:8000`, `http_type=http` |
+
+Comprobado con tickets de prueba: `inc_infra_critica` → P1 + Infraestructura,
+`inc_seguridad` → P1 + Telecomunicaciones, `falla_equipo` → P2,
+`consulta_tecnica` → P4 (los tickets se borraron después).
+
+> **Fix 2026-11-27 (grupo 2):** aplicado `customer_ticket_create_group_ids =
+> ['2']` en `settings.id=115`. El selector de grupo del formulario de cliente
+> queda restringido a Soporte Técnico (`Group.customer_create_groups_with_parent_ids
+> = [2]`); `form_ticket_create_group_id = 2` (cambio deliberado en local; en dev
+> era `1`/Users) para que el formulario cree directamente en Soporte Técnico.
+> Verificado: ticket con `falla_equipo` → P2 + Soporte Técnico;
+> `inc_infra_critica` → P1 + Infraestructura.
+>
+> **Correos de prueba y CSAT (Fix 2026-11-30):** 12 usuarios comparten
+> `blacknoob20@gmail.com`; el usuario sistema id 1 está en `-`. Los 32 jobs usan
+> `userid_16…22`. El emisor del trigger es `blacknoob20+notificaciones@gmail.com`
+> (alias `+`, misma bandeja) enlazado al canal SMTP `smtp.gmail.com:587` con
+> STARTTLS; los 6 grupos tienen `email_address_id=1` y `notification_sender`
+> apunta al alias (se ajustó por Rails runner: `frontend=false`, no editable en
+> UI). El alias es obligatorio porque Zammad omite la notificación si el
+> destinatario también es dirección del sistema. Certificado con ticket 72028:
+> artículo de encuesta generado y `Send email to: 'blacknoob20@gmail.com'` en el
+> log del scheduler, sin `failed_emails`.
+
+### 5.5d Encuesta CSAT con formulario n8n (2026-11-30)
+
+El correo de la encuesta incluye un enlace a `http://localhost:5678/form/csat?ticket_id=<id>&token=<secreto>`. El flujo **`Zammad CSAT survey`** (`wu8Kxou0m3t08yOd`, snapshot `flows/n8n/Zammad CSAT survey.json`) hace:
+
+1. Form Trigger con radio de 5 estrellas (simulado con radio buttons, n8n no tiene widget nativo) y campos ocultos `ticket_id`/`token`.
+2. Code valida el token contra `$env.CSAT_SECRET` y extrae el rating.
+3. `PUT /api/v1/tickets/{id}` con `{"state_id":2,"csat":"5"}` (Zammad no permite PUT sobre ticket cerrado).
+4. `POST /api/v1/tags/add` con `item: csat_respondido`.
+5. `PUT /api/v1/tickets/{id}` con `{"state_id":4}`. El trigger CSAT excluye el tag, así que **no se reenvía** la encuesta.
+
+Al enviar, el formulario muestra el mensaje personalizado `¡Gracias! Su valoración fue registrada.` (`responseMode: onReceived` + `respondWithOptions.formSubmittedText` en el Form Trigger; el nodo *Respond to Webhook* **no** está soportado con este trigger y devuelve 500).
+
+Variables en `envs/n8n.env` (ignorado): `CSAT_SECRET`, `CSAT_ZAMMAD_TOKEN`. El token se crea con `preferences: {permission: ['ticket.agent']}` para `svc-n8n` (miembro de todos los grupos); con preferencias vacías Zammad responde 422. Tras importar/publicar el flujo por CLI hay que `docker compose restart n8n` para registrar el webhook.
+
+Certificado: ticket 72029 → selección `5 - Muy satisfecho` → `csat=5`, estado `closed`, sin artículo de encuesta nuevo.
+
 ## 5.6 Importar y activar el workflow en n8n
 
 1. En cada n8n (casa/trabajo): Credentials → **Header Auth** nueva, nombre
@@ -220,6 +293,14 @@ docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
 | Campos vacíos en tickets viejos | Normal: los objetos nuevos no rellenan tickets existentes (solo los nuevos se enriquecen) |
 | Sentinela sin remapear | Crear la credencial (§5.6.1), anotar IDs y re-ejecutar `n8n-remap.sh` (v1.3.0+) |
 | 401 `Can't find User for Token` con token "correcto" | Si el `.env` tiene comentario inline (`TOKEN=abc # nota`), los lectores `cut -d= -f2-` lo pegan al valor. Los scripts ya recortan con `cut -d' ' -f1`; preferir comentarios en línea propia |
+| 401 `Can't find User for Token` con `ZAMMAD_TOKEN_PROV` en **local** | Token perteneciente a otra instancia (no es el caso del comentario inline). > **Fix 2026-11-27:** aprovisionar con `rails runner` en el contenedor; para verificar por API crear token admin temporal con `preferences: {permission: ['admin']}` y borrarlo al terminar (§5.5b). |
+| Trigger de derivación falla con `Group can't be blank` | `ticket.group_id.value` debe ser escalar en el perform; convertirlo en array lo rompe. > **Fix 2026-11-27:** preservar el tipo original al re-mapear IDs (§5.5c). |
+| Ticket P2/P4 queda en `Users` en vez de Soporte Técnico | El selector de grupo del cliente no estaba restringido. > **Fix 2026-11-27:** `customer_ticket_create_group_ids=['2']` aplicado; verificado P2 → Soporte Técnico (§5.5c). |
+| `User.find_by(email:)` ambiguo con la casilla compartida | 12 usuarios comparten `blacknoob20@gmail.com`. > **Fix 2026-11-27:** decisión de laboratorio; usuario sistema id 1 restaurado a `-`, resolución verificada en id 16; los jobs van por `userid_`, no por email. |
+| 422 `Cannot follow-up on a closed ticket` desde el formulario CSAT | Zammad no permite PUT sobre ticket cerrado. > **Fix 2026-11-30:** reabrir, guardar `csat`, agregar tag `csat_respondido` y cerrar (§5.5d). |
+| 422 con `CSAT_ZAMMAD_TOKEN` de preferencias vacías | El token necesita permiso explícito. > **Fix 2026-11-30:** crear con `permission: ['ticket.agent']` para `svc-n8n`. |
+| `/form/csat` da 404 tras importar el flujo | Webhook no registrado. > **Fix 2026-11-30:** reiniciar n8n tras importar/publicar. |
+| 500 `The "Respond to Webhook" node is not supported in workflows initiated by the "n8n Form Trigger"` | No se puede usar `responseMode: responseNode` con Form Trigger. > **Fix 2026-12-01:** `responseMode: onReceived` + `respondWithOptions.formSubmittedText` para el mensaje de confirmación (§5.5d). |
 | `ok:false` con `ticket_id: 0` y `customer_email: ""` | `Extract Ticket` leyó fuera de `$json.body` (n8n envuelve el payload del webhook). > **Fix 2026-09-10:** leer `$json.body?.ticket_id` con fallback plano; verificado en exec 1833 (`integration_sync_log` ids 15-16). |
 | Reintento técnico no dispara | La Macro solo agrega `snipe_enrichment_retry`; `ticket.tags` no dispara `Action is updated`. > **Fix 2026-09-16:** Macro con 2 acciones: `Tags add` + nota interna `Reintento de activos Snipe-IT solicitado`. El flujo elimina solo ese tag antes del `PUT` (`DELETE /api/v1/tags/remove`, no-op si no existe), evitando loop; si el `PUT` falla, la macro se vuelve a pulsar. |
 | Reintento fallido sin feedback | `PUT` fallido dejaba solo `Log Error` en Postgres sin señal en Zammad. > **Fix 2026-09-17:** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add`); el técnico ve el error en el hilo y el tag en el Overview. |

@@ -18,6 +18,9 @@ FASE 3 | ASIGNAR ROL AL USUARIO/GRUPO
 FASE 4 | CREAR TOKEN DE API (USUARIO DE SERVICIO)
 FASE 5 | CREAR OBJETO (OBJECT MANAGER)
 FASE 6 | CREAR MACRO
+FASE 7 | VERIFICAR PRIORIDADES, SLAS Y CATÁLOGO (2026-11-27)
+FASE 8 | VERIFICAR OPERACIÓN (GRUPOS, TRIGGERS Y ESCALAMIENTO)
+FASE 9 | VERIFICAR FORMULARIO CSAT EN N8N (2026-11-30)
 ANEXO A | RUTAS ADMIN ZAMMAD 7.1.1 (ES)
 ANEXO B | GOTCHAS CRÍTICOS (TOKEN/OBJETOS/MACROS)
 ANEXO C | COMANDOS DE CONSOLA (RAILS RUNNER)
@@ -389,6 +392,133 @@ NOTA 6.5 - Buenas prácticas
   - Probar siempre en ticket de prueba antes de producción.
   - Usar nombres claros y grupos acotados.
   - Documentar macro (descripción) si forma parte de flujo.
+
+
+FASE 7 | VERIFICAR PRIORIDADES, SLAS Y CATÁLOGO (2026-11-27)
+------------------------------------------------------------
+
+HACER 7.1 - Comprobar prioridades y SLAs
+  Navegar: Administración → Gestionar → Prioridades
+  y Administración → Gestionar → Acuerdos de nivel de servicio (SLA).
+
+ESPERADO 7.1
+  Prioridades: P4 - Baja (id 1), P3 - Media (id 2, predeterminada),
+  P2 - Alta (id 3), P1 - Crítica (id 4).
+  4 SLAs: P1 15 min/2 h, P2 30 min/4 h, P3 60 min/8 h, P4 120 min/24 h.
+  Calendario "Horario DTICS - Prefectura del Guayas" (08:00-16:30,
+  11 feriados de 2026).
+
+SI FALLA 7.1
+  - Si aparecen "1 low / 2 normal / 3 high", la sincronización del
+    2026-11-27 no está aplicada (ver .ai/specs/zammad-tickets.md,
+    sección "Maestros de Mesa de Servicios").
+  - No crear prioridades nuevas con otros IDs: las condiciones de los
+    SLAs filtran por ticket.priority_id 1-4.
+
+HACER 7.2 - Comprobar campos del ticket
+  Administración → Objetos → Ticket → atributos servicio_catalogo,
+  area_departamento, activo_afectado y csat.
+  Crear un ticket de prueba: el selector "Catálogo de servicio" debe
+  mostrar 15 opciones (P1 a P4).
+
+ESPERADO 7.2
+  servicio_catalogo (select, 15 opciones, obligatorio para el cliente
+  en la creación), area_departamento (input), activo_afectado (input),
+  csat (select, 5 opciones).
+
+SI FALLA 7.2
+  - Si los campos no aparecen en el formulario: Admin → Objetos →
+    Ticket → Update Database y luego
+    docker compose restart zammad-railsserver zammad-scheduler zammad-websocket.
+  - Si la API devuelve "Can't find User for Token", el token es de otra
+    instancia: aprovisionar con rails runner (ANEXO C), no con ese token.
+  - Grupos y derivación automática servicio → área/prioridad quedaron
+    fuera de esta entrega (no son un error de esta verificación).
+
+
+FASE 8 | VERIFICAR OPERACIÓN (GRUPOS, TRIGGERS Y ESCALAMIENTO)
+-------------------------------------------------------------
+
+HACER 8.1 - Comprobar grupos y usuarios de escalamiento
+  Administración → Gestionar → Grupos: Soporte Técnico, Infraestructura,
+  Proyectos (Desarrollo), Telecomunicaciones y N3 (retirado, inactivo).
+  Administración → Gestionar → Usuarios: los 7 responsables con emails
+  luis.constante@, christian.calderon@, pablo.tapia@, sheila.solano@,
+  xavier.paredes@, david.pardo@ y juan.lalama@guayas.gob.ec.
+
+ESPERADO 8.1
+  6 grupos (IDs 2-6 además de Users) y 18 membrésias. El service user local
+  `svc-n8n@guayas.gob.ec` pertenece a los grupos de área.
+
+SI FALLA 8.1
+  - No crear los grupos con otros IDs sin reescribir después las condiciones
+    de los triggers de derivación y de los 32 jobs (filtran por group_id).
+
+HACER 8.2 - Comprobar triggers y escalamiento
+  Administración → Gestionar → Triggers: deben estar los 7 nuevos
+  (acuse, auto-prioridad P1-P4, CSAT, derivación a Infra/Telecom).
+  Administración → Gestionar → Jobs: 32 reglas "Escalamiento · …" activas.
+
+ESPERADO 8.2
+  Ticket con servicio "Incidente crítico de infraestructura" → prioridad
+  P1 Crítica y grupo Infraestructura. Ticket con "Incidente de seguridad…"
+  → P1 Crítica y Telecomunicaciones. Al cerrar un ticket se genera la
+  encuesta CSAT. Los jobs dejan nota interna y los tags escalado_50/75.
+
+SI FALLA 8.2
+  - Si el grupo queda en Users al crear por el formulario: revisar el setting
+    `customer_ticket_create_group_ids` (debe ser `['2']`) y
+    `form_ticket_create_group_id` (debe ser `2` desde el Fix 2026-11-27;
+    en dev era 1). Ver spec § "Operación de Mesa de Servicios".
+  - Si no llega la encuesta CSAT: revisar que los 6 grupos tengan asignada
+    la dirección `blacknoob20+notificaciones@gmail.com` (Sending Email
+    Address), que el canal Email::Notification SMTP esté activo y que el
+    emisor NO sea exactamente el mismo correo que el cliente (Zammad lo
+    descarta como auto-notificación). `notification_sender` no es editable
+    en UI: se ajusta con `Setting.set` (Fix 2026-11-30).
+  - Los 32 jobs apuntan por `userid_`, no por email; el usuario sistema id 1
+    debe tener email `-`.
+  - Si un trigger de derivación da error "Group can't be blank": el valor
+    de `ticket.group_id` en el perform debe ser escalar, no lista.
+  - Revisar que la dirección de correo de prueba esté activa y vinculada
+    al canal Email::Notification; de lo contrario Zammad la desactiva solo.
+
+
+FASE 9 | VERIFICAR FORMULARIO CSAT EN N8N (2026-11-30)
+------------------------------------------------------
+
+HACER 9.1 - Cerrar un ticket con cliente de prueba
+  Ticket 72029 (id 33), cliente blacknoob20@gmail.com, estado closed.
+  Debe llegar el correo de encuesta con un enlace a:
+  http://localhost:5678/form/csat?ticket_id=33&token=...
+
+ESPERADO 9.1
+  El enlace abre un formulario con 5 opciones de estrellas, un campo
+  oculto de ticket y un botón "Enviar valoración".
+
+SI FALLA 9.1
+  - Si el enlace da 404: reiniciar n8n (docker compose restart n8n)
+    tras importar/publicar el flujo.
+  - Si no hay enlace: revisar el perform del trigger CSAT (id 11).
+
+HACER 9.2 - Enviar la valoración
+  Elegir p. ej. "5 - Muy satisfecho ★★★★★" y enviar.
+
+ESPERADO 9.2
+  El ticket queda en estado closed con Satisfacción (CSAT) = 5.
+  No debe generarse un segundo correo de encuesta (tag csat_respondido).
+  El formulario muestra la confirmación
+  "¡Gracias! Su valoración fue registrada."
+
+SI FALLA 9.2
+  - 422 "Cannot follow-up on a closed ticket": revisar que el token
+    CSAT_ZAMMAD_TOKEN tenga permission: ['ticket.agent'] y sea de svc-n8n.
+  - 500 "...Respond to Webhook node is not supported...": el flujo no debe
+    llevar nodo Respond to Webhook; la confirmación va en el Form Trigger
+    (respondWithOptions.formSubmittedText).
+  - Si el campo csat no cambia: revisar la ejecución del flujo en n8n
+    (nodos Reopen and save CSAT / Tag CSAT / Close ticket) y los logs
+    del contenedor.
 
 
 ANEXO A | RUTAS ADMIN ZAMMAD 7.1.1 (ES)
