@@ -21,6 +21,7 @@ La integración se compone de un **sub-workflow de autenticación** y **workflow
 | Tryton sync snipe-IT users assets (titular-activo v1) | Sub-workflow de negocio | `flows/flujos-dev/Tryton sync snipe-IT users assets.json` | `Yv8AlEkGEdwzRJrJ` |
 | Tryton sync snipe-IT assets orchestrator | Orquestador (batch) | `flows/flujos-dev/Tryton sync snipe-IT assets orchestrator.json` | `BFfvossXQY8Ck5zh` |
 | Zammad enrich ticket assets (bajo demanda) | Webhook (no sub-workflow Tryton) | `flows/zammad/Zammad enrich ticket assets.json` | `bgi4JmNIH5wNylf6` (trabajo, activo) |
+| Zammad CSAT survey | Form Trigger | `flows/zammad/Zammad CSAT survey.json` | `wu8Kxou0m3t08yOd` |
 
 > **Nota:** los archivos en `flows/` son snapshots de n8n. Al modificar un workflow en la UI, re-exportarlo para mantenerlos al día.
 
@@ -45,6 +46,17 @@ Formato UX vigente 2026-10-05 (`snipe_asset_summary`, 4 líneas sin cabecera): N
 > **Fix 2026-09-16 (reintento técnico):** Macro `Reintentar activos Snipe-IT` (tag + nota interna) + Trigger `update` con `Tags contains one` + nodo `Remove Retry Tag` (`HTTP` `DELETE /api/v1/tags/remove` con `httpHeaderAuth`, `retryOnFail 3`, tras `Extract Ticket` y con 2 expresiones a `$('Extract Ticket')`) antes del `PUT`; conserva otros tags, evita loop, y requiere 2ª pulsación si el `PUT` falla.
 > **Fix 2026-09-17 (feedback de fallo):** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota interna `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add`) antes de `Log Error`; el técnico ve el error en el hilo y el tag re-marcado en el Overview `Reintentos activos pendientes`.
 > **Fix 2026-10-05 (sync formato summary):** se confirma el formato 4 líneas sin cabecera (vivo desde 2026-09-16 por edición en UI sin exportar) y se sincronizan spec Zammad/docs/checklist; antes decían 5 líneas con cabecera. Ver Fix 2026-10-05 en `.ai/specs/zammad-tickets.md`.
+
+### Zammad CSAT survey
+
+Archivo: `flows/zammad/Zammad CSAT survey.json` (ID `wu8Kxou0m3t08yOd`).
+El Form Trigger presenta la valoración del ticket en `/form/csat`; `parameters.options.customCss`
+aplica la identidad visual DTICS (azul institucional, tarjeta, opciones táctiles,
+estados de foco accesibles y diseño móvil). Los colores se personalizan con
+`--brand`, `--brand-dark` y `--brand-soft`.
+El flujo valida el token, guarda la calificación en Zammad, agrega `csat_respondido`
+y cierra el ticket; el mensaje de confirmación personalizado se configura con
+`respondWithOptions.formSubmittedText`.
 
 ---
 
@@ -706,6 +718,7 @@ Resumen por ejecución del orquestador. Esquema en `public.tryton_snipe_run_summ
 
 | Caso | Comportamiento actual |
 |------|----------------------|
+| Radios del formulario CSAT desalineados con sus etiquetas | El radio nativo ocupaba espacio aparte del `label` y quedaba fuera del borde de cada opcion. > **Fix 2026-12-02:** radio visual oculto pero enfocable; el indicador se dibuja dentro del `label` y la tarjeta cubre toda la fila, con estados `checked` y `focus-visible`. |
 | Modelo sin mapeo | `snipe_model_id` undefined → error JSON en `Create asset` |
 | Nombre de modelo cambiado | PATCH automático |
 | Nombre duplicado en Snipe-IT | POST falla; el modelo queda sin mapeo |
