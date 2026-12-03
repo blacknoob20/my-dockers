@@ -22,6 +22,7 @@ La integración se compone de un **sub-workflow de autenticación** y **workflow
 | Tryton sync snipe-IT assets orchestrator | Orquestador (batch) | `flows/flujos-dev/Tryton sync snipe-IT assets orchestrator.json` | `BFfvossXQY8Ck5zh` |
 | Zammad enrich ticket assets (bajo demanda) | Webhook (no sub-workflow Tryton) | `flows/zammad/Zammad enrich ticket assets.json` | `bgi4JmNIH5wNylf6` (trabajo, activo) |
 | Zammad CSAT survey | Form Trigger | `flows/zammad/Zammad CSAT survey.json` | `wu8Kxou0m3t08yOd` |
+| Zammad CSAT token issuer | Webhook (emisión de `csat_token`, 2026-12-02) | `flows/zammad/Zammad CSAT token issuer.json` | `3ICXXHrPStE4UKDQ` (local, activo) |
 
 > **Nota:** los archivos en `flows/` son snapshots de n8n. Al modificar un workflow en la UI, re-exportarlo para mantenerlos al día.
 

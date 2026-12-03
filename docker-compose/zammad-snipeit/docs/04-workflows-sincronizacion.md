@@ -594,7 +594,10 @@ Resumen por ejecución del orquestador. Esquema en `public.tryton_snipe_run_summ
 | Token n8n sin permiso explícito | Token con `preferences: {}` da 422 aunque el usuario sea Admin/Agent. > **Fix 2026-11-30:** token con `permission: ['ticket.agent']` para `svc-n8n` (miembro de todos los grupos). |
 | Form Trigger: campos ausentes en el Code | `formFields` debe ser `{values:[...]}`; los campos llegan como `field-<índice>` y el radio como array JSON. > **Fix 2026-11-30:** corregido y verificado con POST multipart. |
 | `/form/csat` da 404 tras import por CLI | El webhook no se registra hasta reiniciar n8n. > **Fix 2026-11-30:** `docker compose restart n8n` tras importar y publicar. |
-| 500 `The "Respond to Webhook" node is not supported ... "n8n Form Trigger"` | El Form Trigger no acepta nodo Respond to Webhook (probado con `responseMode: responseNode`). > **Fix 2026-12-01:** `responseMode: onReceived` + `respondWithOptions.formSubmittedText` para el mensaje de confirmación del formulario CSAT. |
+| 500 `The "Respond to Webhook" node is not supported ... "n8n Form Trigger"` | El Form Trigger no acepta nodo Respond to Webhook (probado con `responseMode: responseNode`). > **Fix 2026-12-01:** `responseMode: onReceived` + `respondWithOptions.formSubmittedText` para el mensaje de confirmación del formulario CSAT. > **Fix 2026-12-03 (supera al anterior):** el texto estático se mostraba antes de validar (re-submits veían "¡Gracias!" falso); ahora el mensaje lo da un nodo **Form Ending** con expresiones dinámicas (§4.10). |
+| Correo de encuesta duplicado por carrera con el enrich | Si `Zammad enrich ticket assets` hace su `PUT` después del cierre y antes de valorar, el trigger CSAT vuelve a casar y sale un segundo correo con el mismo enlace. > **Nota 2026-12-03:** preexistente; observado en ticket 41. Mitigación futura: condición `ticket.state_id has changed` en el trigger 11. |
+| Webhook importado por CLI sin `webhookId` → 404 permanente | `n8n import:workflow` no genera el `webhookId` (uuid) que sí crea la UI; sin él el endpoint da 404 `not registered` aunque el workflow esté activo + publicado + n8n reiniciado. > **Fix 2026-12-02:** incluir `"webhookId"` en el JSON del snapshot (issuer `flows/zammad/Zammad CSAT token issuer.json`). |
+| Selectores Zammad: `is set`/`not set` no existen para tickets | `Selector::Sql` lanza `Invalid operator 'is set'`. > **Fix 2026-12-02:** `operator: is, value: ''` = "vacío o NULL"; `is not` `''` = "tiene valor" (triggers `Emitir/Reparar token CSAT` y trigger 11). |
 | `Task execution timed out after 300 seconds` en titular-activo | `Aplicar en Snipe-IT` (Code `runOnceForAllItems`, `flows/flujos-dev/Tryton sync users assets.json:228`) ejecutaba `ensureUser` + `checkout` en bucle `for...await` con `helpers.httpRequest` + `sleep(1500)` en una sola tarea del task runner (`N8N_RUNNERS_TASK_TIMEOUT=300`, n8n 2.36.7 `TaskBroker.handleTaskTimeout`). > **Fix 2026-09-02:** refactor a nodos nativos (`¿Usuario existente?` → `Buscar usuario` `GET /users?email=` → `¿Encontrado?` → `Preparar usuario nuevo` → `Crear usuario` `POST /users` → `Crear usuario (alt)` → `Antes de checkout` → `Checkout` `POST /hardware/{id}/checkout` → `Checkin` → `Checkout reintento`, todos `httpBearerAuth` `Adhjdtilu8D9eQs8`, `retryOnFail 3×2s`/`onError` nativos, `batching 20/500ms`); corre en proceso principal sin límite del runner. Snapshot 19→37 nodos. Ver §4.6. |
 | `Buscar usuario por email` per-item colapsa Snipe-IT (50 min solo en ese nodo) | `Buscar usuario por email en Snipe-IT` (`GET /api/v1/users?email=&limit=1`, `batching 20/500ms`, `retryOnFail 3×2s`, `onError: continueErrorOutput`) con `Detectar cambios de titular` 8,991 items y `snipe_titular_user_map` vacío → 8,991 GETs, **96 éxito y 8,895 error** en ejecución 1487 (`timeout of 30000ms` 8,541, resto `ETIMEDOUT`/`ECONNRESET`/`EAI_AGAIN`), `executionTime` 2,991,056 ms (~50 min), Snipe-IT 804% CPU y DNS `EAI_AGAIN`; cada corrida repetía el costo (nunca llegaba a `Guardar usuario en mapa (BD)`). 74 usuarios en Snipe vs 698 emails distintos; `email=''` → primer usuario (falso match); 1 creación por *asset* (no por email) → ~13 intentos duplicados por email. > **Fix 2026-09-03:** precarga bulk antes del diff: `Precargar usuarios de Snipe-IT` (1 GET `/api/v1/users?limit=500`) → `Guardar mapa de usuarios (bulk)` (`jsonb_to_recordset($1) LOWER(email)`) → `Calcular usuarios faltantes` (`DISTINCT ON LOWER(email)` no en mapa) → `¿Hay usuarios faltantes?` → `Extraer usuarios faltantes` (1 por email) → `Crear usuario`/`Reintentar alt` → `Guardar usuario creado en mapa (BD)` + `Usuarios listos` (colapsa M→1); rama `false` directa a `Contar activos sin mapeo`. `Detectar cambios` con guarda `s.email<>''` y join `LOWER(s.email)`. `¿Titular ya mapeado en BD?` sin HTTP: `true`→`Usar usuario del mapa`, `false`→`Marcar usuario no disponible`→`Consolidar resultados`. Eliminados 3 nodos de búsqueda. Snapshot 37→45 nodos, `UPDATE workflow_entity yjyUYjVEaZ9UniSs` + `docker compose restart n8n`; spec y `docs/04` §4.6 sincronizados. | |
 | `null value in column "snipe_user_id"` en `Save New User` (`andrea.sanchez@guayas.gob.ec`, `null`) | `Save New User` (`INSERT INTO snipe_titular_user_map(email, snipe_user_id) VALUES ($1,$2)`, `Tryton sync users assets.json:1495`, `snipe_user_id INTEGER NOT NULL`) fila `(andrea.sanchez@guayas.gob.ec, null, 2026-09-03 20:47:46)` (`3/9/2026 3:47:46 p. m.` `Postgres` `executeQuery` n8n `2.36.7`). `Tag New User`/`(Alt)` solo ` $json.body.payload.id`; si Snipe 200 `{"status":"error",...}` o `body.id`, `snipe_user_id` null y `INSERT` aborta rama. > **Fix 2026-09-03:** fallback `{{ $json.body?.payload?.id ?? $json.body?.id ?? $json.body?.data?.id ?? $json.payload?.id ?? $json.id }}` + IF `Has User ID?` (`snipe_user_id` isNotEmpty) true→`Save`, false→`Mark Missing ID` (`status error`) → `Users Ready` (fan-in 3→1, 46 nodos, `[8032,2176]`). Un email malo ya no tumba run; audit vía `Mark No User`→`Log Errors (bulk)`. Espejo de `.ai/specs/tryton-activos.md`. | |
@@ -706,10 +709,24 @@ Respond ({ok, ticket_id, ticket_number, log_status})
 ## 4.10 Zammad CSAT survey
 
 **Archivo:** `flows/zammad/Zammad CSAT survey.json` (ID `wu8Kxou0m3t08yOd`).
+**Emisor del token:** `flows/zammad/Zammad CSAT token issuer.json`
+(ID `3ICXXHrPStE4UKDQ`, local).
 
-El correo de encuesta abre `/form/csat` con `ticket_id` y `token`. El Form Trigger
-valida la respuesta, guarda la calificación vía API, agrega `csat_respondido` y
-cierra el ticket. Su `options.customCss` aplica el estilo DTICS: azul institucional,
-tarjeta, opciones de valoración táctiles, foco visible y ajustes para móvil. Los
-colores se personalizan con `--brand`, `--brand-dark` y `--brand-soft`. El mensaje
-de confirmación se define con `respondWithOptions.formSubmittedText`.
+El correo de encuesta abre `/form/csat` con `ticket_id` y `token`. El token es
+`sha256("<ticket_id>.<created_at>.<CSAT_SECRET>")` — expirable (7 días desde
+el cierre) — emitido al crear el ticket por el flujo *token issuer* (llamado
+desde Zammad vía webhook `csat-token-issuer`) y guardado en el campo custom
+`csat_token`. El survey (9 nodos) valida formatos, hace GET del ticket y
+aplica 5 checks (token emitido, token == almacenado, `csat` vacío,
+`state_id==4`, `now < close_at + 7d`); un IF rutea según el resultado y
+**ambas ramas terminan en un nodo Form Ending** que muestra el mensaje
+final dinámico: "¡Gracias!" si registró, "Este ticket ya fue evaluado" si
+ya tenía calificación, "El enlace no es válido" / "El enlace expiró" /
+"Todavía no se puede valorar" en los demás casos (2026-12-03; antes el
+"¡Gracias!" era un texto estático que se veía incluso en re-submits).
+Solo si el outcome es `ok` se reabre, guarda `csat`, agrega
+`csat_respondido` y cierra. Su `options.customCss` aplica el estilo
+DTICS: azul institucional, tarjeta, opciones de valoración táctiles, foco
+visible y ajustes para móvil. Los colores se personalizan con `--brand`,
+`--brand-dark` y `--brand-soft`. El mensaje de confirmación se define con
+`respondWithOptions.formSubmittedText`.

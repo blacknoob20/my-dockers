@@ -30,6 +30,8 @@ Los exports de los workflows (snapshots de n8n) viven en `flows/` (IDs casa; en 
 | `flows/flujos-dev/Tryton sync snipe-IT assets.json` | Ingest batch PG (`v6K5kipkr7UKp0fE`) |
 | `flows/flujos-dev/Tryton sync snipe-IT users assets.json` | Titular-activo (`Yv8AlEkGEdwzRJrJ`) |
 | `flows/zammad/Zammad enrich ticket assets.json` | Enriquecimiento de tickets (webhook ticket-created → Snipe-IT live → PUT ticket) |
+| `flows/zammad/Zammad CSAT survey.json` | Encuesta CSAT (`wu8Kxou0m3t08yOd`; formulario + 5 checks de token expirable) |
+| `flows/zammad/Zammad CSAT token issuer.json` | Emisión de `csat_token` (webhook `csat-token-issuer`, 2026-12-02) |
 
 ## Orden de lectura
 

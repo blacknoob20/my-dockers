@@ -144,21 +144,31 @@ Comprobado con tickets de prueba: `inc_infra_critica` → P1 + Infraestructura,
 > artículo de encuesta generado y `Send email to: 'blacknoob20@gmail.com'` en el
 > log del scheduler, sin `failed_emails`.
 
-### 5.5d Encuesta CSAT con formulario n8n (2026-11-30)
+### 5.5d Encuesta CSAT con formulario n8n (2026-11-30; token expirable 2026-12-02)
 
-El correo de la encuesta incluye un enlace a `http://localhost:5678/form/csat?ticket_id=<id>&token=<secreto>`. El flujo **`Zammad CSAT survey`** (`wu8Kxou0m3t08yOd`, snapshot `flows/n8n/Zammad CSAT survey.json`) hace:
+El correo de la encuesta incluye un enlace a `http://localhost:5678/form/csat?ticket_id=<id>&token=<sha256>`. El token **no es estático**: es `sha256("<ticket_id>.<created_at>.<CSAT_SECRET>")`, emitido al crear el ticket por el flujo **`Zammad CSAT token issuer`** (webhook `POST /webhook/csat-token-issuer` llamado por los triggers `Emitir token CSAT` y `Reparar token CSAT`) y guardado en el campo custom `csat_token` (oculto en UI). **Expira 7 días después del cierre** del ticket.
+
+El flujo **`Zammad CSAT survey`** (`wu8Kxou0m3t08yOd`, snapshot `flows/zammad/Zammad CSAT survey.json`) hace:
 
 1. Form Trigger con radio de 5 estrellas (simulado con radio buttons, n8n no tiene widget nativo) y campos ocultos `ticket_id`/`token`.
-2. Code valida el token contra `$env.CSAT_SECRET` y extrae el rating.
-3. `PUT /api/v1/tickets/{id}` con `{"state_id":2,"csat":"5"}` (Zammad no permite PUT sobre ticket cerrado).
-4. `POST /api/v1/tags/add` con `item: csat_respondido`.
-5. `PUT /api/v1/tickets/{id}` con `{"state_id":4}`. El trigger CSAT excluye el tag, así que **no se reenvía** la encuesta.
+2. Code `Check form input`: valida formatos (`ticket_id` numérico, `csat` 1-5, `token` `^[0-9a-f]{64}$`) y devuelve un **outcome** `{ok, caso, titulo, mensaje}` (nunca lanza).
+3. HTTP GET `/api/v1/tickets/{id}` con `CSAT_ZAMMAD_TOKEN` para leer el estado real del ticket (`onError: continue` — si la API falla no mata el workflow).
+4. Code `Validate and prepare`: 5 checks con su mensaje — token emitido, token == `csat_token` almacenado (comparación XOR), `csat` aún vacío, `state_id==4`, `now < close_at + 7d`.
+5. IF `¿Valoración válida?` (`$json.ok`): `true` → guardar; `false` → directo a la pantalla final.
+6. `PUT /api/v1/tickets/{id}` con `{"state_id":2,"csat":"5"}` (Zammad no permite PUT sobre ticket cerrado).
+7. `POST /api/v1/tags/add` con `item: csat_respondido`.
+8. `PUT /api/v1/tickets/{id}` con `{"state_id":4}`. El trigger CSAT excluye el tag, así que **no se reenvía** la encuesta.
+9. **Form Ending** (nodo `Form`, operación `completion`): pantalla final con título/mensaje **dinámicos** según el outcome (`completionTitle`/`completionMessage` con expresiones sobre `Validate and prepare`), con el mismo estilo DTICS.
 
-Al enviar, el formulario muestra el mensaje personalizado `¡Gracias! Su valoración fue registrada.` (`responseMode: onReceived` + `respondWithOptions.formSubmittedText` en el Form Trigger; el nodo *Respond to Webhook* **no** está soportado con este trigger y devuelve 500).
+El mensaje final depende del caso: *"¡Gracias! Su valoración fue registrada."* (ok), *"Este ticket ya fue evaluado — calificación X (fecha)"*, *"El enlace no es válido"*, *"El enlace expiró"*, *"Todavía no se puede valorar"* o *"No se pudo verificar el ticket"*.
 
-Variables en `envs/n8n.env` (ignorado): `CSAT_SECRET`, `CSAT_ZAMMAD_TOKEN`. El token se crea con `preferences: {permission: ['ticket.agent']}` para `svc-n8n` (miembro de todos los grupos); con preferencias vacías Zammad responde 422. Tras importar/publicar el flujo por CLI hay que `docker compose restart n8n` para registrar el webhook.
+El trigger de correo (id 11) exige además `ticket.csat_token is not ''`: si el issuer estaba caído al crear el ticket, **no se envía un enlace inválido** — el trigger `Reparar token CSAT` emite el token en la próxima actualización (idempotente).
 
-Certificado: ticket 72029 → selección `5 - Muy satisfecho` → `csat=5`, estado `closed`, sin artículo de encuesta nuevo.
+> **Nota (Form Ending 2026-12-03):** antes el mensaje "¡Gracias!" estaba incrustado estático en el HTML (`responseMode: onReceived` + `formSubmittedText`) y se mostraba **antes** de validar — un re-submit veía "¡Gracias!" sin registrar nada. Con el Form Ending la respuesta se renderiza después del workflow. El nodo *Respond to Webhook* sigue **no** soportado con este trigger (devuelve 500) y `responseMode: lastNode` solo retrasa el texto estático.
+
+Variables en `envs/n8n.env` (ignorado): `CSAT_SECRET` (derivación del token, solo la usa el issuer), `CSAT_ZAMMAD_TOKEN`. El token se crea con `preferences: {permission: ['ticket.agent']}` para `svc-n8n` (miembro de todos los grupos); con preferencias vacías Zammad responde 422. Tras importar/publicar el flujo por CLI hay que `docker compose restart n8n` para registrar el webhook (y el snapshot del webhook debe incluir `webhookId`; ver spec §Errores conocidos).
+
+Certificado local 2026-12-03: 6 escenarios con el Form Ending — re-submit → *"Este ticket ya fue evaluado (calificación 5 …)"*, token alterado → *"Enlace no válido"*, `close_at` −8 días → *"El enlace expiró"*, ticket abierto → *"Todavía no se puede valorar"*, formato inválido → *"Enlace no válido"*, valoración nueva → *"¡Gracias!"* con `csat=5` y re-cerrado (ticket 41). Certificado previo: ticket 39 (token expirable, 2026-12-02) y ticket 72029 → `csat=5`, estado `closed`, sin artículo de encuesta nuevo.
 
 ## 5.6 Importar y activar el workflow en n8n
 
@@ -301,6 +311,9 @@ docker exec zammad-snipeit-zammad-railsserver-1 /opt/zammad/bin/rails runner \
 | 422 con `CSAT_ZAMMAD_TOKEN` de preferencias vacías | El token necesita permiso explícito. > **Fix 2026-11-30:** crear con `permission: ['ticket.agent']` para `svc-n8n`. |
 | `/form/csat` da 404 tras importar el flujo | Webhook no registrado. > **Fix 2026-11-30:** reiniciar n8n tras importar/publicar. |
 | 500 `The "Respond to Webhook" node is not supported in workflows initiated by the "n8n Form Trigger"` | No se puede usar `responseMode: responseNode` con Form Trigger. > **Fix 2026-12-01:** `responseMode: onReceived` + `respondWithOptions.formSubmittedText` para el mensaje de confirmación (§5.5d). |
+| Webhook del issuer 404 tras import por CLI | `n8n import:workflow` no genera el `webhookId` del nodo webhook; sin él el endpoint queda 404 para siempre. > **Fix 2026-12-02:** snapshot con `"webhookId"` incluido + `docker compose restart n8n` tras import/publicar (§5.5d). |
+| Re-submit mostraba "¡Gracias!" sin registrar nada | `formSubmittedText` se incrusta estático al abrir el formulario y se muestra antes de validar. > **Fix 2026-12-03:** nodo **Form Ending** con mensajes dinámicos según el outcome (§5.5d); el nodo *Respond to Webhook* sigue prohibido con Form Trigger y `responseMode: lastNode` solo retrasa el texto estático. |
+| `Invalid operator 'is set'` al crear triggers CSAT | Zammad no soporta `is set`/`not set` en selectores de ticket. > **Fix 2026-12-02:** `is ''` (vacío o NULL) / `is not ''` (tiene valor) en los triggers `Emitir token CSAT`, `Reparar token CSAT` y el de correo (§5.5d). |
 | `ok:false` con `ticket_id: 0` y `customer_email: ""` | `Extract Ticket` leyó fuera de `$json.body` (n8n envuelve el payload del webhook). > **Fix 2026-09-10:** leer `$json.body?.ticket_id` con fallback plano; verificado en exec 1833 (`integration_sync_log` ids 15-16). |
 | Reintento técnico no dispara | La Macro solo agrega `snipe_enrichment_retry`; `ticket.tags` no dispara `Action is updated`. > **Fix 2026-09-16:** Macro con 2 acciones: `Tags add` + nota interna `Reintento de activos Snipe-IT solicitado`. El flujo elimina solo ese tag antes del `PUT` (`DELETE /api/v1/tags/remove`, no-op si no existe), evitando loop; si el `PUT` falla, la macro se vuelve a pulsar. |
 | Reintento fallido sin feedback | `PUT` fallido dejaba solo `Log Error` en Postgres sin señal en Zammad. > **Fix 2026-09-17:** rama `Ticket Updated?` false añade `Add Error Note` (`PUT` nota `Activos Snipe-IT (error)`) + `Add Retry Tag` (`POST /tags/add`); el técnico ve el error en el hilo y el tag en el Overview. |

@@ -34,5 +34,9 @@
   "csat": {
     "id": "EJEMPLO_ID_CSAT",
     "name": "Zammad CSAT survey"
+  },
+  "csat_issuer": {
+    "id": "EJEMPLO_ID_CSAT_ISSUER",
+    "name": "Zammad CSAT token issuer"
   }
 }

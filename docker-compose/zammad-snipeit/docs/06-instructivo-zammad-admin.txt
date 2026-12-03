@@ -487,6 +487,22 @@ SI FALLA 8.2
 FASE 9 | VERIFICAR FORMULARIO CSAT EN N8N (2026-11-30)
 ------------------------------------------------------
 
+HACER 9.0 - Verificar emisión del token expirable (2026-12-02)
+  Crear un ticket de prueba (grupo Soporte Técnico) y comprobar en
+  Administración → Objetos → Ticket que el campo oculto "Token CSAT"
+  (csat_token) tiene 64 caracteres hexadecimales. Si está vacío:
+  revisar el trigger "Emitir token CSAT" (id 14) y la ejecución del
+  flujo "Zammad CSAT token issuer" en n8n (webhook csat-token-issuer).
+
+ESPERADO 9.0
+  csat_token = sha256 de 64 hex; el issuer responde 200 al webhook.
+
+SI FALLA 9.0
+  - 404 "webhook not registered": el snapshot del issuer debe incluir
+    "webhookId"; tras importar/publicar, docker compose restart n8n.
+  - El trigger "Reparar token CSAT" (id 15) lo reintenta en el próximo
+    update del ticket (el issuer es idempotente).
+
 HACER 9.1 - Cerrar un ticket con cliente de prueba
   Ticket 72029 (id 33), cliente blacknoob20@gmail.com, estado closed.
   Debe llegar el correo de encuesta con un enlace a:
@@ -494,31 +510,49 @@ HACER 9.1 - Cerrar un ticket con cliente de prueba
 
 ESPERADO 9.1
   El enlace abre un formulario con 5 opciones de estrellas, un campo
-  oculto de ticket y un botón "Enviar valoración".
+  oculto de ticket y un botón "Enviar valoración". El token del enlace
+  coincide con el campo csat_token del ticket.
 
 SI FALLA 9.1
   - Si el enlace da 404: reiniciar n8n (docker compose restart n8n)
     tras importar/publicar el flujo.
-  - Si no hay enlace: revisar el perform del trigger CSAT (id 11).
+  - Si no hay enlace: revisar el perform del trigger CSAT (id 11); la
+    condición exige csat_token con valor (is not '').
 
 HACER 9.2 - Enviar la valoración
   Elegir p. ej. "5 - Muy satisfecho ★★★★★" y enviar.
 
 ESPERADO 9.2
+  Tras 2-5 segundos de espera (el workflow valida antes de responder)
+  se muestra la pantalla final con "¡Gracias! Su valoración fue
+  registrada." (nodo Form Ending; ya no es un texto estático).
   El ticket queda en estado closed con Satisfacción (CSAT) = 5.
   No debe generarse un segundo correo de encuesta (tag csat_respondido).
-  El formulario muestra la confirmación
-  "¡Gracias! Su valoración fue registrada."
 
 SI FALLA 9.2
   - 422 "Cannot follow-up on a closed ticket": revisar que el token
     CSAT_ZAMMAD_TOKEN tenga permission: ['ticket.agent'] y sea de svc-n8n.
   - 500 "...Respond to Webhook node is not supported...": el flujo no debe
-    llevar nodo Respond to Webhook; la confirmación va en el Form Trigger
-    (respondWithOptions.formSubmittedText).
+    llevar nodo Respond to Webhook; la confirmación la da el nodo
+    Form Ending (operación completion) con expresiones dinámicas.
+  - "Problem submitting response": error en el workflow; revisar la
+    ejecución en n8n (nodos Get ticket / Validate and prepare).
   - Si el campo csat no cambia: revisar la ejecución del flujo en n8n
     (nodos Reopen and save CSAT / Tag CSAT / Close ticket) y los logs
     del contenedor.
+
+HACER 9.3 - Volver a enviar la misma valoración (re-submit)
+  Reabrir el mismo enlace y enviar otra vez, p. ej. "3 - Neutral".
+
+ESPERADO 9.3
+  La pantalla final dice "Este ticket ya fue evaluado" con la
+  calificación original (5 - Muy satisfecho) y la fecha de cierre.
+  El ticket NO cambia: csat sigue en 5, sin artículo nuevo.
+
+SI FALLA 9.3
+  - Si dice "¡Gracias!" otra vez: el flujo no está publicado con el
+    Form Ending; reimportar el snapshot y `n8n publish:workflow`.
+  - "El enlace expirado": usar un ticket cerrado hace menos de 7 días.
 
 
 ANEXO A | RUTAS ADMIN ZAMMAD 7.1.1 (ES)
