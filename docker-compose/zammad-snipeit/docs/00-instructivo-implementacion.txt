@@ -217,6 +217,9 @@ FASE 3 | N8N: VARIABLES, TABLAS Y CREDENCIALES
     ZAMMAD_TOKEN (Agent svc-n8n)
     ZAMMAD_TOKEN_PROV (Admin temporal, solo FASE 6)
     MAIL_FROM/_NAME, MAIL_TO/_NAME, MAIL_BODY, MAIL_TOKEN (avisos)
+    CSAT_SECRET (token CSAT expirable; solo el flujo Zammad CSAT token issuer.
+                 El token Zammad de los flujos CSAT NO es env var: es la
+                 credencial n8n httpHeaderAuth "Zammad Header Auth").
     N8N_BLOCK_ENV_ACCESS_IN_NODE=false (obligatorio para $env)
     N8N_RUNNERS_TASK_TIMEOUT=3600
     N8N_RUNNERS_MAX_OLD_SPACE_SIZE=4096

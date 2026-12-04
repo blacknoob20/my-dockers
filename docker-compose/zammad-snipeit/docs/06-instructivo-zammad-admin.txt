@@ -530,8 +530,10 @@ ESPERADO 9.2
   No debe generarse un segundo correo de encuesta (tag csat_respondido).
 
 SI FALLA 9.2
-  - 422 "Cannot follow-up on a closed ticket": revisar que el token
-    CSAT_ZAMMAD_TOKEN tenga permission: ['ticket.agent'] y sea de svc-n8n.
+  - 422 "Cannot follow-up on a closed ticket": revisar que el token de la
+    credencial Header Auth "Zammad Header Auth" tenga permission:
+    ['ticket.agent'] y sea de svc-n8n (desde 2026-12-04 no es una variable
+    de entorno; si falta la credencial, el nodo falla con 401).
   - 500 "...Respond to Webhook node is not supported...": el flujo no debe
     llevar nodo Respond to Webhook; la confirmación la da el nodo
     Form Ending (operación completion) con expresiones dinámicas.

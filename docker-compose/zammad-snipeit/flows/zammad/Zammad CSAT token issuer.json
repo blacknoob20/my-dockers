@@ -1,84 +1,130 @@
 {
- "name": "Zammad CSAT token issuer",
- "active": false,
- "nodes": [
-  {
-   "parameters": {
-    "httpMethod": "POST",
-    "path": "csat-token-issuer",
-    "responseMode": "onReceived",
-    "options": {}
-   },
-   "id": "1df9c7d5-ddb5-44b6-a2bd-8cc905e70471",
-   "name": "Zammad webhook",
-   "type": "n8n-nodes-base.webhook",
-   "typeVersion": 2,
-   "position": [
-    0,
-    0
-   ],
-   "webhookId": "ebc03389-a5e6-42dc-ab29-d3ebbf038a57"
-  },
-  {
-   "parameters": {
-    "method": "PUT",
-    "url": "=http://zammad-nginx:8080/api/v1/tickets/{{ $json.body.ticket_id }}",
-    "sendHeaders": true,
-    "headerParameters": {
-     "parameters": [
-      {
-       "name": "Authorization",
-       "value": "=Token token={{ $env.CSAT_ZAMMAD_TOKEN }}"
+  "name": "Zammad CSAT token issuer",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Zammad CSAT token issuer\n**Propósito:** generar y guardar el token de la encuesta CSAT (satisfacción del cliente) en cada ticket de Zammad.\n\nAl crear un ticket, Zammad llama este webhook (`csat-token-issuer`) con `ticket_id` y `created_at`. El flujo calcula `csat_token = sha256(ticket_id + \".\" + created_at + \".\" + CSAT_SECRET)` y lo guarda con un PUT en el campo custom `csat_token` del ticket.\n\nEse token viaja en el enlace del correo de encuesta y el flujo *Zammad CSAT survey* lo valida: que coincida, que `csat` esté vacío, que el ticket esté cerrado y que no hayan pasado 7 días desde el cierre. Sin este token previo no se puede valorar el ticket de forma verificable.",
+        "height": 300,
+        "width": 656
       },
-      {
-       "name": "Accept",
-       "value": "application/json"
-      },
-      {
-       "name": "Content-Type",
-       "value": "application/json"
-      }
-     ]
+      "id": "8f7d7297-137f-486c-b171-0bfa52ffc522",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        160,
+        -128
+      ],
+      "typeVersion": 1
     },
-    "sendBody": true,
-    "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify({ csat_token: ($json.body.ticket_id + '.' + $json.body.created_at + '.' + $env.CSAT_SECRET).hash('sha256') }) }}",
-    "options": {
-     "response": {
-      "response": {
-       "fullResponse": true
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "csat-token-issuer",
+        "options": {}
+      },
+      "id": "f506498b-0eab-4c6a-8af7-9b741c1bfc61",
+      "name": "Zammad webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        192,
+        192
+      ],
+      "webhookId": "a8402c9e-86f7-44c5-9882-8a56b398a9e0"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://zammad-nginx:8080/api/v1/tickets/{{ $json.body.ticket_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ csat_token: ($json.body.ticket_id + '.' + $json.body.created_at + '.' + $env.CSAT_SECRET).hash('sha256') }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "97027ee5-dc2d-43e2-ba6b-8503121d3107",
+      "name": "Save csat_token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        416,
+        192
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4SD4MimKQx94xWwp",
+          "name": "Header Auth zammad"
+        }
       }
-     },
-     "timeout": 30000
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        192
+      ],
+      "id": "58b8e65d-bba6-483a-8c18-309e619726e9",
+      "name": "Finish"
     }
-   },
-   "id": "f9c7dfa1-0efa-4fea-b479-387a469db459",
-   "name": "Save csat_token",
-   "type": "n8n-nodes-base.httpRequest",
-   "typeVersion": 4.4,
-   "position": [
-    220,
-    0
-   ]
-  }
- ],
- "connections": {
-  "Zammad webhook": {
-   "main": [
-    [
-     {
-      "node": "Save csat_token",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  }
- },
- "settings": {
-  "executionOrder": "v1",
-  "binaryMode": "separate"
- },
- "pinData": {},
- "tags": []
+  ],
+  "pinData": {},
+  "connections": {
+    "Zammad webhook": {
+      "main": [
+        [
+          {
+            "node": "Save csat_token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save csat_token": {
+      "main": [
+        [
+          {
+            "node": "Finish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a09e34ec-5cdf-4046-80ea-5bdc96ecfc90",
+  "meta": {
+    "instanceId": "07a4d8260167d9ecd79cb24c47377f5fb3355a6ca338d3876c06d28927edfc92"
+  },
+  "nodeGroups": [],
+  "id": "3ICXXHrPStE4UKDQ",
+  "tags": []
 }

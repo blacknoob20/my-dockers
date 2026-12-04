@@ -363,7 +363,8 @@ derivado y guardado en el campo custom `csat_token` al crear el ticket.
    **outcome** `{ok: true, ...}` o `{ok: false, caso, titulo, mensaje}` en
    vez de lanzar (para que el Form Ending pueda mostrar el mensaje).
 3. **Get ticket** (HTTP GET `/api/v1/tickets/{id}`): trae el estado real
-   (`csat_token`, `csat`, `state_id`, `close_at`) con `CSAT_ZAMMAD_TOKEN`.
+   (`csat_token`, `csat`, `state_id`, `close_at`) con la credencial
+   `httpHeaderAuth` (`Zammad Header Auth`).
    `onError: continueRegularOutput` — si la API falla no mata el workflow
    (Validate lo detecta y muestra "No se pudo verificar el ticket").
 4. **Validate and prepare** (Code): propaga el outcome si el formato era
@@ -426,10 +427,15 @@ próxima actualización). El body usa `token=#{ticket.csat_token}`.
   `close_at` vigente (no desde la emisión).
 
 Variables en `envs/n8n.env` (ignorado por git): `CSAT_SECRET` (solo lo
-usa el issuer) y `CSAT_ZAMMAD_TOKEN`. El token Zammad debe crearse con
-`preferences: {permission: ['ticket.agent']}` y pertenecer a un usuario con
-acceso a todos los grupos (`svc-n8n`): un token con preferencias vacías o de
-un usuario sin membresía en el grupo devuelve 422.
+usa el issuer) y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (obligatorio para
+`$env`). El token Zammad **no** es una variable de entorno desde
+2026-12-04: se guarda como credencial n8n de tipo `httpHeaderAuth`
+(`Zammad Header Auth`, `Authorization: Token token=…`) y los 5 nodos HTTP
+(issuer y survey) la usan con `authentication: genericCredentialType`. El
+token debe crearse con `preferences: {permission: ['ticket.agent']}` y
+pertenecer a un usuario con acceso a todos los grupos (`svc-n8n`): un token
+con preferencias vacías o de un usuario sin membresía en el grupo devuelve
+422.
 
 Certificado local 2026-12-02 (token): ticket 39 → token 64 hex emitido en
 el crear → correo con enlace correcto → submit con `5 - Muy satisfecho` →
@@ -480,7 +486,7 @@ Header API Zammad: `Authorization: Token token=<TOKEN>`.
 | Trigger CSAT no crea el artículo aunque está activo | Dos causas: (a) `groups.email_address_id` en `NULL` → `from_email_address` es nil; (b) emisor y destinatario con el mismo email → `EmailAddress.exists?(recipient)` lo descarta como auto-notificación. > **Fix 2026-11-30:** los 6 grupos apuntan a `email_addresses.id=1`, canal SMTP activo y emisor `blacknoob20+notificaciones@gmail.com` (alias `+`), cliente `blacknoob20@gmail.com`. Certificado con ticket 72028. |
 | `notification_sender` no aparece en Administración → Settings | El setting tiene `frontend=false` (area `Email::Base`). > **Fix 2026-11-30:** cambiarlo solo con `Setting.set(...)` / Rails runner; no es editable en UI y no es la fuente del `from` del trigger CSAT (ese sale del grupo). |
 | PUT de Zammad sobre ticket cerrado | `422 Cannot follow-up on a closed ticket`. > **Fix 2026-11-30:** el flujo CSAT reabre (`state_id=2`), guarda `csat`, agrega el tag `csat_respondido` vía `/api/v1/tags/add` y cierra (`state_id=4`); el trigger excluye el tag y no reenvía la encuesta. |
-| Token de n8n sin permisos explícitos | Token con `preferences: {}` (o de usuario sin acceso al grupo) da 422 aunque el usuario sea Admin/Agent. > **Fix 2026-11-30:** crear token con `permission: ['ticket.agent']` para `svc-n8n` (miembro de todos los grupos) y usarlo en `CSAT_ZAMMAD_TOKEN`. |
+| Token de n8n sin permisos explícitos | Token con `preferences: {}` (o de usuario sin acceso al grupo) da 422 aunque el usuario sea Admin/Agent. > **Fix 2026-11-30:** crear token con `permission: ['ticket.agent']` para `svc-n8n` (miembro de todos los grupos) y usarlo en la credencial `httpHeaderAuth` (`Zammad Header Auth`). |
 | Form Trigger de n8n: campos no llegan al Code | `formFields` es fixedCollection (`{values:[...]}`), los campos se envían como `field-<índice>` y el valor de un radio debe ser un array JSON (`["5 - Muy satisfecho ★★★★★"]`). > **Fix 2026-11-30:** corregido en el flujo; verificado con POST multipart. |
 | Form URL 404 tras importar workflow por CLI | n8n no registra el webhook hasta reiniciar el proceso. > **Fix 2026-11-30:** `docker compose restart n8n` después de `n8n import:workflow` + `publish:workflow`. |
 | Nodo **Respond to Webhook** conectado al Form Trigger | El submit devuelve 500 `The "Respond to Webhook" node is not supported in workflows initiated by the "n8n Form Trigger"` (aunque la documentación de `responseMode: responseNode` lo sugiera). > **Fix 2026-12-01:** quitar el nodo y usar `responseMode: onReceived` + `options.respondWithOptions.values.respondWith='text'` con `formSubmittedText` (mensaje personalizado renderizado en el HTML del formulario); ver sección "Encuesta CSAT con formulario n8n". |

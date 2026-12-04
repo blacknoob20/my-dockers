@@ -638,7 +638,7 @@ Espejo de `.ai/specs/zammad-tickets.md` (canónico) y `docs/05-integracion-zamma
 >
 > **Fix 2026-11-27/30 (grupo 2, correos y CSAT):** `customer_ticket_create_group_ids=['2']` y `form_ticket_create_group_id=2` (este último difiere de dev, que tenía 1/Users) dejan el formulario de cliente en Soporte Técnico. 12 usuarios comparten la casilla de prueba `blacknoob20@gmail.com`, usuario sistema id 1 en `-`, jobs con `userid_16…22`. El 2026-11-30 se configuró el canal SMTP (`smtp.gmail.com:587`, STARTTLS) y el emisor `blacknoob20+notificaciones@gmail.com` (alias `+`; Zammad descarta el correo si emisor y destinatario son idénticos), los 6 grupos apuntan a `email_addresses.id=1` y `notification_sender` se ajustó por Rails runner (no editable en UI). Certificado: ticket 72028 → artículo de encuesta + `Send email to:` en el log del scheduler. Ver sección "Operación de Mesa de Servicios" del spec.
 >
-> **Fix 2026-11-30 (formulario CSAT en n8n):** el correo de encuesta incluye el enlace `/form/csat` con `ticket_id` y `token`; el flujo `Zammad CSAT survey` (id `wu8Kxou0m3t08yOd`, snapshot `flows/zammad/Zammad CSAT survey.json`) valida el token, guarda el rating vía API, agrega el tag `csat_respondido` y cierra el ticket sin reenviar la encuesta. El token `CSAT_ZAMMAD_TOKEN` debe tener `permission: ['ticket.agent']` y ser de `svc-n8n`. Certificado: ticket 72029 → `csat=5`, `closed`, sin artículo nuevo. Detalle en la sección "Encuesta CSAT con formulario n8n" del spec. El 2026-12-01 se añadió el mensaje de confirmación personalizado (`respondWithOptions.formSubmittedText`, `responseMode: onReceived`; el nodo Respond to Webhook no está soportado con Form Trigger), certificado con ticket 38 → `csat=4`.
+> **Fix 2026-11-30 (formulario CSAT en n8n):** el correo de encuesta incluye el enlace `/form/csat` con `ticket_id` y `token`; el flujo `Zammad CSAT survey` (id `wu8Kxou0m3t08yOd`, snapshot `flows/zammad/Zammad CSAT survey.json`) valida el token, guarda el rating vía API, agrega el tag `csat_respondido` y cierra el ticket sin reenviar la encuesta. El token Zammad (credencial `httpHeaderAuth` `Zammad Header Auth`, desde 2026-12-04) debe tener `permission: ['ticket.agent']` y ser de `svc-n8n`. Certificado: ticket 72029 → `csat=5`, `closed`, sin artículo nuevo. Detalle en la sección "Encuesta CSAT con formulario n8n" del spec. El 2026-12-01 se añadió el mensaje de confirmación personalizado (`respondWithOptions.formSubmittedText`, `responseMode: onReceived`; el nodo Respond to Webhook no está soportado con Form Trigger), certificado con ticket 38 → `csat=4`.
 
 **Archivo:** `flows/zammad/Zammad enrich ticket assets.json` (vivo trabajo `bgi4JmNIH5wNylf6`, activo; clave `zammad` en `envs/n8n-workflows.{casa,trabajo}.json`).
 
@@ -730,3 +730,14 @@ DTICS: azul institucional, tarjeta, opciones de valoración táctiles, foco
 visible y ajustes para móvil. Los colores se personalizan con `--brand`,
 `--brand-dark` y `--brand-soft`. El mensaje de confirmación se define con
 `respondWithOptions.formSubmittedText`.
+
+> **Fix 2026-12-04 (credencial Zammad):** los 5 nodos HTTP (1 del issuer
+> y 4 del survey: `Get ticket`, `Reopen and save CSAT`, `Tag CSAT`,
+> `Close ticket`) dejaron de usar la variable `CSAT_ZAMMAD_TOKEN` como
+> header `Authorization`: ahora usan la credencial n8n `httpHeaderAuth`
+> (`Zammad Header Auth`, `authentication: genericCredentialType`), remapeada
+> por `n8n-remap.sh` vía `zammad_header` de `envs/n8n-creds.<env>.json`.
+> `CSAT_SECRET` sigue en `envs/n8n.env` con
+> `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (el hash vive en la expresión
+> `jsonBody`, no en un Code node: las credenciales no son legibles desde
+> `{{ }}`).

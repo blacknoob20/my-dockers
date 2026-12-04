@@ -87,13 +87,11 @@
    "parameters": {
     "method": "GET",
     "url": "=http://zammad-nginx:8080/api/v1/tickets/{{ $('Check form input').first().json.ticket_id }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
-      {
-       "name": "Authorization",
-       "value": "=Token token={{ $env.CSAT_ZAMMAD_TOKEN }}"
-      },
       {
        "name": "Accept",
        "value": "application/json"
@@ -112,7 +110,13 @@
     440,
     0
    ],
-   "onError": "continueRegularOutput"
+   "onError": "continueRegularOutput",
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "4SD4MimKQx94xWwp",
+     "name": "Header Auth zammad"
+    }
+   }
   },
   {
    "parameters": {
@@ -184,13 +188,11 @@
    "parameters": {
     "method": "PUT",
     "url": "=http://zammad-nginx:8080/api/v1/tickets/{{ $('Validate and prepare').first().json.ticket_id }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
-      {
-       "name": "Authorization",
-       "value": "=Token token={{ $env.CSAT_ZAMMAD_TOKEN }}"
-      },
       {
        "name": "Accept",
        "value": "application/json"
@@ -220,19 +222,23 @@
    "position": [
     1100,
     -160
-   ]
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "4SD4MimKQx94xWwp",
+     "name": "Header Auth zammad"
+    }
+   }
   },
   {
    "parameters": {
     "method": "POST",
     "url": "=http://zammad-nginx:8080/api/v1/tags/add",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
-      {
-       "name": "Authorization",
-       "value": "=Token token={{ $env.CSAT_ZAMMAD_TOKEN }}"
-      },
       {
        "name": "Accept",
        "value": "application/json"
@@ -262,19 +268,23 @@
    "position": [
     1320,
     -160
-   ]
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "4SD4MimKQx94xWwp",
+     "name": "Header Auth zammad"
+    }
+   }
   },
   {
    "parameters": {
     "method": "PUT",
     "url": "=http://zammad-nginx:8080/api/v1/tickets/{{ $('Validate and prepare').first().json.ticket_id }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
-      {
-       "name": "Authorization",
-       "value": "=Token token={{ $env.CSAT_ZAMMAD_TOKEN }}"
-      },
       {
        "name": "Accept",
        "value": "application/json"
@@ -304,7 +314,13 @@
    "position": [
     1540,
     -160
-   ]
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "4SD4MimKQx94xWwp",
+     "name": "Header Auth zammad"
+    }
+   }
   }
  ],
  "pinData": {},
