@@ -10,6 +10,7 @@
 | `03-integracion-n8n-tryton.md` | Sub-workflow de autenticación y consumo del login |
 | `04-workflows-sincronizacion.md` | Workflows de sincronización Tryton → Snipe-IT (categorías, modelos, estados, activos) |
 | `05-integracion-zammad-snipeit.md` | Enriquecimiento de tickets Zammad con activos Snipe-IT bajo demanda (webhook + objetos + trigger) |
+| `07-csat-produccion.txt` | Manual ASCII vintage para infraestructura: pasos de n8n y Zammad para llevar la encuesta CSAT a producción, con placeholders y apéndice SQL de verificación |
 
 ## Specs
 

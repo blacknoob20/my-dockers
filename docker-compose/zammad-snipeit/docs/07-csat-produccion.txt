@@ -1,0 +1,285 @@
+===============================================================================
+||                                                                           ||
+||   MANUAL DE PUESTA EN MARCHA -- ENCUESTA CSAT                             ||
+||   Zammad  <==>  n8n       |       Edicion 1.0                             ||
+||   Impreso en papel bond, tinta negra y nostalgia                          ||
+||   Para el Grupo de Infraestructura (se lee con cafe, no con mouse)        ||
+||                                                                           ||
+===============================================================================
+
++-----------------------------------------------------------------------------+
+| AVISO DEL IMPRESOR                                                          |
+|   1. No escriba passwords en este manual. Use <PLACEHOLDERS>.               |
+|   2. Donde diga localhost, ponga el host real de produccion.                |
+|   3. Si el manual se moja con cafe, siga igual: es vintage.                 |
++-----------------------------------------------------------------------------+
+
+INDICE
+   [01] Que se esta armando
+   [02] n8n -- Variables y credenciales
+   [03] n8n -- Flujos: importar, activar, publicar
+   [04] Zammad -- Campo custom y token de servicio
+   [05] Zammad -- Webhook del emisor de token
+   [06] Zammad -- Disparadores (triggers)
+   [07] Zammad -- Correo de encuesta
+   [08] Prueba de aceptacion
+   [09] Problemas conocidos (NO saltar)
+   [A]  Apendice SQL -- Consultas de verificacion
+
+-------------------------------------------------------------------------------
+[01] QUE SE ESTA ARMANDO
+-------------------------------------------------------------------------------
+
+  Cliente cierra ticket
+          |
+          +--> Zammad dispara webhook al crear ticket
+          |         |
+          |         +--> n8n calcula:
+          |              csat_token = sha256(ticket_id . created_at . CSAT_SECRET)
+          |              y lo guarda en el ticket (campo oculto csat_token)
+          |
+          +--> Al cerrar, Zammad envia correo con:
+                    /form/csat?ticket_id=#{ticket.id}&token=#{ticket.csat_token}
+          |
+          +--> El formulario de n8n valida token, estado, tag y 7 dias
+          |
+          +--> Guarda la calificacion (csat), pon tag csat_respondido
+                    y vuelve a cerrar el ticket.
+
+  Valores que cambian por ambiente:
+     <HOST_ZAMMAD>   host interno de Zammad
+     <HOST_N8N>      host publico de n8n (donde vive /form/csat)
+     <TOKEN_SVC>     token API del usuario svc-n8n (permission ticket.agent)
+
+-------------------------------------------------------------------------------
+[02] n8n -- VARIABLES Y CREDENCIALES
+-------------------------------------------------------------------------------
+
+  +-- En el SERVIDOR de n8n (no en Zammad, no en la UI de n8n):
+  |
+  |    CSAT_SECRET=<valor aleatorio>
+  |    N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+  |
+  |    Generar el secreto:
+  |        openssl rand -hex 32
+  |
+  |    AVISO: es un valor aleatorio, NO un hash previo.
+  |    n8n ya aplica sha256 dentro del flujo.
+  |
+  +-- Recrear el contenedor (NO basta con restart):
+  |        docker compose up -d --force-recreate n8n
+  |
+  +-- Credencial n8n tipo "Header Auth":
+  |    Nombre  : Zammad Header Auth
+  |    Header  : Authorization
+  |    Valor   : Token token=<TOKEN_SVC>
+  |
+  |    El token debe ser de svc-n8n con permission: ['ticket.agent']
+  |    y miembro de todos los grupos que usen CSAT.
+  |
+  +-- NO poner CSAT_SECRET como credencial: las credenciales no se pueden
+      leer desde {{ }} ni desde un Code node. Solo sirve como $env.
+
+-------------------------------------------------------------------------------
+[03] n8n -- FLUJOS: IMPORTAR, ACTIVAR, PUBLICAR
+-------------------------------------------------------------------------------
+
+  +-- Snapshots (fuente de verdad):
+  |    flows/zammad/Zammad CSAT token issuer.json
+  |    flows/zammad/Zammad CSAT survey.json
+  |
+  +-- Antes de importar, asegurarse de que el snapshot del issuer traiga
+  |    "webhookId" (uuid). Sin el, el webhook da 404 permanente.
+  |
+  +-- Remapear credenciales al ambiente destino:
+  |    ./scripts/n8n-remap.sh --to <ENV> --dry-run  \
+  |        "flows/zammad/Zammad CSAT token issuer.json"
+  |    ./scripts/n8n-remap.sh --to <ENV> \
+  |        "flows/zammad/Zammad CSAT survey.json"
+  |    (el dry-run solo cuenta; sin --dry-run escribe en /tmp/n8n-remap/)
+  |
+  +-- Importar con CLI (el "id" del JSON sobreescribe en sitio, no duplica)
+  |
+  +-- Activar Y publicar ambos workflows:
+  |    UI: Save & Activate / toggle OFF-ON
+  |    CLI: n8n update:workflow --active  +  n8n publish:workflow
+  |
+  |    Verificar: activeVersionId == versionId
+  |    Si no se publica, /form/csat sirve la version VIEJA.
+  |
+  +-- Reiniciar n8n para registrar los webhooks.
+  |
+  +-- Verificar:
+       GET  https://<HOST_N8N>/form/csat                 -> 200
+       POST https://<HOST_N8N>/webhook/csat-token-issuer -> 200
+
+-------------------------------------------------------------------------------
+[04] ZAMMAD -- CAMPO CUSTOM Y TOKEN DE SERVICIO
+-------------------------------------------------------------------------------
+
+  +-- Administracion -> Sistema -> Objetos -> Ticket -> Nuevo atributo:
+  |    Nombre            : csat_token
+  |    Display           : Token CSAT
+  |    Activo            : active
+  |    Formato / Tipo    : Campo de texto / Texto
+  |    Longitud maxima   : 128
+  |    Defecto           : (vacio)
+  |    Enlace plantilla  : (vacio)
+  |    Permisos          : DESMARCAR "mostrados" para ticket.customer y
+  |                       ticket.agent en create_middle y edit
+  |                       -> screens: {}  (oculto, solo API/trigger)
+  |
+  +-- Guardar, "Actualizar Base de Datos" y reiniciar:
+  |    zammad-railsserver / zammad-scheduler / zammad-websocket
+  |
+  +-- Token API de svc-n8n:
+  |    preferences: { permission: ['ticket.agent'] }
+  |    nombre: svc_n8n_zammad_token
+  |    usuario miembro de todos los grupos del flujo
+  |    (el valor se muestra UNA SOLA VEZ; no pegarlo en este manual)
+
+-------------------------------------------------------------------------------
+[05] ZAMMAD -- WEBHOOK DEL EMISOR DE TOKEN
+-------------------------------------------------------------------------------
+
+  +-- Administracion -> Sistema -> Webhooks -> Nuevo:
+  |    Nombre       : n8n CSAT token issuer
+  |    Endpoint     : http://<HOST_N8N>:5678/webhook/csat-token-issuer
+  |    Metodo       : POST
+  |    Payload      :
+  |        {
+  |          "ticket_id":   "#{ticket.id}",
+  |          "created_at":  "#{ticket.created_at}"
+  |        }
+  |    Activo       : si
+  |
+  +-- OJO: created_at se interpola como "2026-12-08 20:05:29 UTC"
+  |       (sin microsegundos, con sufijo " UTC"). Ese texto exacto entra
+  |       en el hash. No cambiar el formato.
+
+-------------------------------------------------------------------------------
+[06] ZAMMAD -- DISPARADORES (TRIGGERS)
+-------------------------------------------------------------------------------
+
+  +-- "Emitir token CSAT"
+  |    Condicion : ticket.action  is  create
+  |    Accion    : notification.webhook -> webhook_id del emisor
+  |
+  +-- "Reparar token CSAT"
+  |    Condicion : ticket.action      is  update
+  |                ticket.csat_token  does not match regex  ^[0-9a-f]{64}$
+  |    Accion    : notification.webhook -> webhook_id del emisor
+  |    (el issuer es idempotente: el reintento no duplica nada)
+  |
+  +-- Trigger de correo CSAT (el que ya existia)
+  |    Condiciones:
+  |       ticket.state_id     is  4  (cerrado)
+  |       ticket.tags         contains one not  csat_respondido
+  |       ticket.csat_token   matches regex  ^[0-9a-f]{64}$
+  |    Accion: notification.email  a  ticket_customer
+  |
+  |    NOTA PARA EL OPERADOR:
+  |      En la UI los campos de texto NO ofrecen "is" / "is not".
+  |      Usar "matches regex" / "does not match regex".
+  |      "is set" / "not set" NO existen para tickets.
+
+-------------------------------------------------------------------------------
+[07] ZAMMAD -- CORREO DE ENCUESTA
+-------------------------------------------------------------------------------
+
+  +-- Asunto: Encuesta de satisfaccion -- #{config.ticket_hook}#{ticket.number}
+  |
+  +-- Cuerpo (texto plano; si va en HTML, pegarlo como codigo, NO escapado):
+  |
+  |    Estimado/a #{ticket.customer.firstname},
+  |
+  |    Su requerimiento #{config.ticket_hook}#{ticket.number} --
+  |    #{ticket.title} ha sido cerrado. Su opinion es muy importante.
+  |
+  |    Por favor valore la atencion recibida en este enlace:
+  |    https://<HOST_N8N>/form/csat?ticket_id=#{ticket.id}&token=#{ticket.csat_token}
+  |
+  |    Mesa de Servicios -- DTICS
+  |
+  +-- Todos los grupos que usen CSAT deben tener email_address_id apuntando
+  |    a una direccion activa, canal SMTP activo y emisor distinto del cliente
+  |    (alias "+"). Si no, Zammad calladamente no envia.
+
+-------------------------------------------------------------------------------
+[08] PRUEBA DE ACEPTACION (sin ruido entre usuarios)
+-------------------------------------------------------------------------------
+
+  [ ] Crear ticket de prueba con el correo propio como cliente.
+  [ ] Verificar en BD: length(csat_token) = 64.
+  [ ] Cerrar el ticket como agente.
+  [ ] Verificar: state_id = 4, token intacto, sin tag csat_respondido.
+  [ ] Revisar correo propio: llega enlace /form/csat?ticket_id=...&token=...
+  [ ] Abrir el enlace: aparece el formulario de 5 estrellas.
+  [ ] Enviar 5 estrellas.
+  [ ] Verificar: csat=5, tag csat_respondido, state_id=4,
+      sin articulo nuevo, sin segundo correo.
+  [ ] Reenviar el mismo enlace: debe decir "Este ticket ya fue evaluado"
+      y NO cambiar csat.
+
+-------------------------------------------------------------------------------
+[09] PROBLEMAS CONOCIDOS (LECTURA OBLIGATORIA)
+-------------------------------------------------------------------------------
+
+  +-- 404 "webhook not registered" ....... falta webhookId o falta reiniciar n8n.
+  +-- /form/csat muestra version vieja ... falta publicar (activeVersionId).
+  +-- Token con "undefined" .............. falta CSAT_SECRET o el flag
+  |                                        N8N_BLOCK_ENV_ACCESS_IN_NODE=false.
+  +-- Token no sale ...................... revisar operador del trigger 8:
+  |                                        debe ser "matches regex", NO
+  |                                        "does not match regex".
+  +-- Correo no sale ..................... grupo sin email_address_id, o
+  |                                        csat_token sin 64 hex, o tag
+  |                                        csat_respondido ya puesto.
+  +-- Se ven "<div>" en el correo ........ el body fue pegado escapado;
+  |                                        pegar como codigo fuente.
+  +-- Llegan dos correos de encuesta ..... carrera conocida con el flujo de
+  |                                        enriquecimiento; mismo token,
+  |                                        no rompe nada.
+  +-- 422 "Cannot follow-up on closed" ... el token Zammad necesita
+                                           permission ['ticket.agent'].
+
+===============================================================================
+[A] APENDICE SQL -- CONSULTAS DE VERIFICACION (SOLO LECTURA)
+===============================================================================
+
+-- A.1 Campo custom
+SELECT id, name, display, data_type, data_option::text, screens::text
+FROM object_manager_attributes WHERE name = 'csat_token';
+-- Esperado: input/text, maxlength 128, screens con shown: false en
+-- ticket.customer y ticket.agent (create_middle y edit).
+
+-- A.2 Webhook emisor
+SELECT id, name, endpoint, http_method, active, custom_payload
+FROM webhooks WHERE name = 'n8n CSAT token issuer';
+-- Esperado: post, activo, payload con ticket_id y created_at.
+
+-- A.3 Disparadores
+SELECT id, name, active, condition::text, perform::text
+FROM triggers
+WHERE name IN ('Emitir token CSAT',
+               'Reparar token CSAT',
+               'Encuesta de satisfaccion (CSAT) al cierre');
+-- Esperado: los 3 activos; trigger de correo con
+-- "matches regex ^[0-9a-f]{64}$" y body con /form/csat.
+
+-- A.4 Ticket de prueba
+SELECT id, state_id, length(csat_token) AS token_len, csat, customer_id, close_at
+FROM tickets WHERE id = <ID_PRUEBA>;
+-- Esperado tras el submit: state_id=4, token_len=64, csat=5.
+
+-- A.5 Tags del ticket
+SELECT ti.name
+FROM tags t
+JOIN tag_items ti ON ti.id = t.tag_item_id
+WHERE t.o_id = <ID_PRUEBA>
+  AND t.tag_object_id = (SELECT id FROM tag_objects WHERE name = 'Ticket');
+-- Esperado: csat_respondido.
+
+===============================================================================
+||  FIN DEL MANUAL. Guardelo cerca del servidor y lejos del cafe.            ||
+===============================================================================
