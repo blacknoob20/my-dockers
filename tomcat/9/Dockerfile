@@ -1,3 +1,24 @@
+# =====================================================================
+# ADVERTENCIA: php-cgi DE ESTA IMAGEN ESTA SIN PARCHEAR - SOLO DEV LOCAL
+# ---------------------------------------------------------------------
+# La etapa final usa tomcat:alpine (= Alpine 3.9.4) y el php-cgi que
+# instala por apk es PHP 7.2.33 (2020), EOL y vulnerable a las CVEs
+# criticas de oct/nov de 2026 (CVE-2026-109618 RCE via OOM y
+# CVE-2026-109619 RCE via estado global obsoleto, entre otras muchas
+# correcciones posteriores). Verificado 2026-12-10.
+#
+# No hay un tag moderno tomcat:*-alpine utilizable hoy (sondados
+# 10.1/11-alpine: no existen; tomcat:9-alpine es aun mas viejo,
+# Alpine 3.7). Alpine 3.25 (alpine:latest) si trae php-cgi 8.5.13
+# parcheado, pero cambiar la base exige probar la compatibilidad
+# del Tomcat 9 extraido del .7z con un Alpine/JDK modernos.
+#
+# Decision pendiente de revision: (a) si php-cgi no se usa, quitar
+# el paquete; (b) modernizar la base probando la app; o (c) dejar
+# esta imagen congelada. Mientras tanto: solo uso local, puertos
+# bindeados a 127.0.0.1, nunca exponer a Internet ni a una LAN.
+# =====================================================================
+
 FROM alpine:latest AS tomcat-jru
 
 COPY ./webapp/tomcat9.7z /home/
