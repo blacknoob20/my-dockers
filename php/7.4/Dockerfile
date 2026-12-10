@@ -17,6 +17,7 @@
 # un backport mínimo para 7.4, pero el tag php:7.4-fpm-alpine puede
 # seguir congelado en Docker Hub: si `php -v` no muestra un parche
 # posterior al 21-oct-2026, asume la imagen vulnerable.
+# Verificado 2026-12-10: php:7.4-fpm-alpine = PHP 7.4.33 (Nov 2022).
 # Reconstruirla NO garantiza el parche. Verifica siempre con:
 #   docker run --rm <imagen> php -v
 #

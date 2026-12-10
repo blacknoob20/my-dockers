@@ -16,6 +16,8 @@
 # Solo consta el backport mínimo de oct-2026 para 8.1; esta rama no
 # aparece en la ronda de noviembre de 2026 (8.2.36 / 8.3.37 /
 # 8.4.28 / 8.5.13), así que un rebuild no garantiza el parche.
+# Verificado 2026-12-10: php:8.1-fpm-alpine = PHP 8.1.34 (Dec 2025),
+# sin backport oct/nov 2026 en el tag: queda congelada solo-dev.
 # Verifica siempre la versión real con:
 #   docker run --rm <imagen> php -v
 # Para el desarrollo diario prefiere php/8.2/Dockerfile; deja esta

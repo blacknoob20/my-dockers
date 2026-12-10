@@ -15,6 +15,7 @@
 #
 # Rama EOL desde diciembre de 2018. Sin parche publicado para las
 # CVEs de oct/nov de 2026 en esta rama: asume la imagen vulnerable.
+# Verificado 2026-12-10: php:5.6-fpm-alpine = PHP 5.6.40 (Jan 2019).
 # Reconstruirla NO la parchea: el tag base está congelado y no
 # recibe actualizaciones de seguridad. Verifica siempre con:
 #   docker run --rm <imagen> php -v
