@@ -1,3 +1,32 @@
+# =====================================================================
+# ADVERTENCIA: IMAGEN CONGELADA (EOL) - SOLO DESARROLLO LOCAL
+# ---------------------------------------------------------------------
+# Esta imagen usa php:5.6-fpm-alpine, una rama PHP sin soporte
+# de seguridad activo. NO usar en producción ni exponer a Internet,
+# LAN o redes compartidas.
+#
+# Riesgo conocido:
+#   - CVE-2026-109618: RCE sin autenticación vía corrupción por OOM
+#     (memory_limit). CVSS 9.2, en el catálogo KEV de CISA.
+#   - CVE-2026-109619: RCE sin autenticación vía estado global
+#     obsoleto (stale state) entre peticiones del mismo worker.
+#   - Tampoco incluye la ronda de seguridad de noviembre de 2026
+#     (18 CVEs, incluida request smuggling en PHP-FPM).
+#
+# Rama EOL desde diciembre de 2018. Sin parche publicado para las
+# CVEs de oct/nov de 2026 en esta rama: asume la imagen vulnerable.
+# Reconstruirla NO la parchea: el tag base está congelado y no
+# recibe actualizaciones de seguridad. Verifica siempre con:
+#   docker run --rm <imagen> php -v
+#
+# Uso permitido: solo en local, puertos bindeados a 127.0.0.1,
+# nada de `php -S` en 0.0.0.0, y apagar el contenedor al terminar
+# (docker compose down). Para cualquier uso fuera de tu máquina,
+# migra la app a una rama parcheada (ver php/8.2/Dockerfile).
+#
+# Última revisión: 2026-12-10
+# =====================================================================
+
 FROM php:5.6-fpm-alpine AS oci_instant_client
 
 RUN mkdir -p /opt/oracle/client/minify

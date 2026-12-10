@@ -1,3 +1,34 @@
+# =====================================================================
+# ADVERTENCIA: IMAGEN CONGELADA (EOL) - SOLO DESARROLLO LOCAL
+# ---------------------------------------------------------------------
+# Esta imagen usa php:8.1-fpm-alpine, una rama PHP al final de su
+# soporte de seguridad. NO usar en producción ni exponer a Internet,
+# LAN o redes compartidas.
+#
+# Riesgo conocido:
+#   - CVE-2026-109618: RCE sin autenticación vía corrupción por OOM
+#     (memory_limit). CVSS 9.2, en el catálogo KEV de CISA.
+#   - CVE-2026-109619: RCE sin autenticación vía estado global
+#     obsoleto (stale state) entre peticiones del mismo worker.
+#   - Tampoco incluye la ronda de seguridad de noviembre de 2026
+#     (18 CVEs, incluida request smuggling en PHP-FPM).
+#
+# Solo consta el backport mínimo de oct-2026 para 8.1; esta rama no
+# aparece en la ronda de noviembre de 2026 (8.2.36 / 8.3.37 /
+# 8.4.28 / 8.5.13), así que un rebuild no garantiza el parche.
+# Verifica siempre la versión real con:
+#   docker run --rm <imagen> php -v
+# Para el desarrollo diario prefiere php/8.2/Dockerfile; deja esta
+# imagen solo para probar las apps legacy que requieran PHP 8.1.
+#
+# Uso permitido: solo en local, puertos bindeados a 127.0.0.1,
+# nada de `php -S` en 0.0.0.0, y apagar el contenedor al terminar
+# (docker compose down). Para cualquier uso fuera de tu máquina,
+# migra la app a una rama parcheada.
+#
+# Última revisión: 2026-12-10
+# =====================================================================
+
 FROM php:8.1-fpm-alpine AS oci_instant_client
 
 # Instalar dependencias necesarias para compilación y Oracle Instant Client
