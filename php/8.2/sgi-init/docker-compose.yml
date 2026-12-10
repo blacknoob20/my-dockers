@@ -17,7 +17,7 @@ services:
     networks:
       - net
   ramdb:
-    image: redis:alpine
+    image: redis:7-alpine
     container_name: redis2
     command: [ "redis-server", "--maxmemory", "500mb", "--maxmemory-policy", "allkeys-lru" ]
     volumes:
