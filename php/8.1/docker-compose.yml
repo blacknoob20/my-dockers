@@ -5,7 +5,7 @@ services:
     container_name: sgi2
     command: "php -S 0.0.0.0:8000"
     ports:
-      - "83:8000"
+      - "127.0.0.1:83:8000"
     volumes:
       - ./:/var/www/html
     environment:
