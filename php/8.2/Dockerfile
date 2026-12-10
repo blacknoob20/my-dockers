@@ -1,4 +1,4 @@
-FROM php:8.2-fpm-alpine AS oci_instant_client
+FROM php:8.2.36-fpm-alpine3.25 AS oci_instant_client
 
 RUN mkdir -p /opt/oracle/client/minify
 RUN mkdir -p /opt/oracle/client/11.2/network/admin
@@ -70,7 +70,7 @@ RUN pecl install xdebug && \
   docker-php-ext-enable xdebug
 RUN apk del .build-deps
 
-FROM php:8.2-fpm-alpine
+FROM php:8.2.36-fpm-alpine3.25
 
 COPY --from=oci_instant_client /opt/oracle/client/minify/ /opt/oracle/client/11.2/
 COPY --from=oci_instant_client /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/

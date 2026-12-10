@@ -1,11 +1,11 @@
 services:
   php:
     hostname: crguerrero
-    image: blacknoob20/php8.2-fpm-alpine-oci8
+    image: blacknoob20/php8.2-fpm-alpine-oci8:8.2.36-20261210
     container_name: sgi2
     command: "php -S 0.0.0.0:8000"
     ports:
-      - "82:8000"
+      - "127.0.0.1:82:8000"
     volumes:
       - ./:/var/www/html
     environment:
